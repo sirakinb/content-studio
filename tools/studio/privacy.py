@@ -32,7 +32,7 @@ def scan_text(text, personal=False, extra=()):
     if personal:
         rules.update(PERSONAL)
     for term in extra:
-        rules[f"private term #{len(rules)}"] = r"(?i)" + re.escape(term)
+        rules[f"private term #{len(rules)}"] = r"(?i)(?<!\w)" + re.escape(term) + r"(?!\w)"
     found = []
     for n, line in enumerate(text.splitlines(), 1):
         for kind, rule in rules.items():
