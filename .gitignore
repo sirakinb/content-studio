@@ -1,0 +1,8 @@
+# Allow only the public guide. Local work stays outside the repository.
+*
+!/.gitignore
+!/README.md
+!/AGENTS.md
+!/CLAUDE.md
+!/Workflow.md
+!/Handoff.md
