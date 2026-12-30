@@ -23,6 +23,21 @@ def test_setup_is_safe_to_repeat_and_undo(world, tmp_path):
     assert not os.path.exists(c.path) or not os.listdir(c.path)
 
 
+def test_setup_works_without_a_git_name_and_finishes_an_interrupted_run(world, tmp_path):
+    from conftest import Copy
+    env = {k: v for k, v in world.env.items() if not k.startswith("GIT_")}
+    env.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_COUNT="1", GIT_CONFIG_KEY_0="user.useConfigOnly", GIT_CONFIG_VALUE_0="true")
+    c = Copy(None, tmp_path / "new" / "studio-records", env)
+    args = ("setup", "--to", c.path, "--creator", "Sam", "--time-zone", "Europe/Paris", "--apply")
+    assert "Done." in c(*args, STUDIO_RECORDS="")
+    assert c.git("log", "-1", "--format=%an") == "Sam"
+    c.git("update-ref", "-d", "HEAD")  # as if the first run stopped before saving
+    assert "Finish the first save" in c(*args, STUDIO_RECORDS="")
+    assert not c.git("status", "--porcelain")
+    c("setup", "--to", c.path, "--undo", "--apply", STUDIO_RECORDS="")
+    assert not os.path.exists(c.path) or not os.listdir(c.path)
+
+
 def test_undo_refuses_real_work(world):
     assert "won't touch" in world.a("setup", "--to", world.a.path, "--undo", "--apply", ok=1)
 

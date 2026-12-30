@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import os
+import subprocess
 
 from .privacy import require_clean
 from .records import TEXT_PARTS
@@ -17,6 +18,12 @@ class Git:
 
     def __call__(self, *args, check=True, timeout=120):
         env = dict(os.environ, GIT_TERMINAL_PROMPT="0")
+        if args and args[0] in ("commit", "merge"):
+            for role in ("AUTHOR", "COMMITTER"):
+                if subprocess.run(["git", "var", f"GIT_{role}_IDENT"], cwd=self.root, env=env, capture_output=True).returncode:
+                    # A new computer or cloud session may have no Git name. Saving must still work.
+                    env[f"GIT_{role}_NAME"] = self.r.config.get("creator") or "Content Studio"
+                    env[f"GIT_{role}_EMAIL"] = "content-studio@example.com"
         return run(["git", *args], cwd=self.root, check=check, timeout=timeout, env=env)
 
     def out(self, *args):

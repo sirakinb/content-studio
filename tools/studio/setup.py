@@ -70,6 +70,8 @@ def plan(dest, creator, time_zone, repo=None, create_remote=False):
             steps.append({"do": "create file", "what": target, "from": rel})
     if not os.path.isdir(os.path.join(dest, ".git")):
         steps.append({"do": "start history", "what": dest})
+    elif subprocess.run(["git", "rev-parse", "-q", "--verify", "HEAD"], cwd=dest, capture_output=True).returncode:
+        steps.append({"do": "finish the first save", "what": dest})
     notes = []
     if repo:
         state, detail = github(repo)
@@ -103,8 +105,10 @@ def apply(p):
     r.refresh()
     from .gitio import Git
     g = Git(r)
-    if made or any(s["do"] == "start history" for s in p["steps"]):
+    if made or any(s["do"] in ("start history", "finish the first save") for s in p["steps"]):
         if not g.ok("rev-parse", "-q", "--verify", "HEAD"):
+            made = [n for n in (".gitignore" if x == "gitignore" else x for x in starter_files())
+                    if os.path.exists(os.path.join(dest, n))]
             made += ["index.md"] + [f"projects/{x}/current.md" for x in r.projects()]
         g("add", "-A")
         if g.dirty():
