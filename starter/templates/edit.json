@@ -1,0 +1,15 @@
+{
+  "size": [1080, 1920],
+  "fps": 30,
+  "clips": [
+    {"asset": "a-0000000000000000", "start": 0, "end": 3}
+  ],
+  "titles": [
+    {"text": "What the viewer gets", "start": 0, "end": 2}
+  ],
+  "captions": [
+    {"text": "First words", "start": 0, "end": 1.5}
+  ],
+  "cover": {"at": 1, "title": "The payoff", "y": 0.7},
+  "style": {"font": "Inter", "text": "#FFFFFF", "accent": "#A855F7"}
+}

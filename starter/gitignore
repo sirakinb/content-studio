@@ -1,0 +1,9 @@
+.studio/
+.DS_Store
+*.mp4
+*.mov
+*.m4v
+*.wav
+*.mp3
+*.zip
+.env*

@@ -1,0 +1,172 @@
+"""Setup, saving, resuming, conflicts and offline work across separate copies."""
+import json
+import os
+import subprocess
+
+PIECE = "pieces/example/demo-01/piece.md"
+
+
+def test_setup_is_safe_to_repeat_and_undo(world, tmp_path):
+    from conftest import Copy, ROOT
+    c = Copy(None, tmp_path / "new" / "studio-records", {k: v for k, v in world.env.items()})
+    args = ("setup", "--to", c.path, "--creator", "Sam", "--time-zone", "Europe/Paris")
+    env = {"STUDIO_RECORDS": ""}
+    assert "Nothing was changed" in c(*args, **env)
+    assert not os.path.exists(c.path)
+    assert "Done." in c(*args, "--apply", **env)
+    before = c.git("rev-parse", "HEAD")
+    assert "Nothing to do" in c(*args, "--apply", **env)
+    assert c.git("rev-parse", "HEAD") == before and not c.git("status", "--porcelain")
+    assert json.loads(c.text("studio.json"))["creator"] == "Sam"
+    assert "Would remove" in c("setup", "--to", c.path, "--undo")
+    c("setup", "--to", c.path, "--undo", "--apply")
+    assert not os.path.exists(c.path) or not os.listdir(c.path)
+
+
+def test_undo_refuses_real_work(world):
+    assert "won't touch" in world.a("setup", "--to", world.a.path, "--undo", "--apply", ok=1)
+
+
+def test_draft_is_found_from_project_name_alone(world):
+    a = world.a
+    a.edit(PIECE, "Save this for your next trip.", "Save this before your next flight.")
+    out = a("save", "-m", "New last line", "--piece", "demo-01", "--decision", "End on the flight", "--next", "Record it")
+    assert "Saved to the cloud and checked" in out
+    b = world.fresh("b")
+    assert "Save this for your next trip." in b.text(PIECE)       # main still has the previous version
+    out = b("resume", "example travel")
+    assert "draft/example/demo-01" in out and "End on the flight" in out and "Next: Record it" in out
+    b("open", "example")
+    assert "before your next flight" in b.text(PIECE)
+    b.edit(PIECE, "tap download, and you're done.", "tap download, and that's it.")
+    assert "Saved to the cloud and checked" in b("save", "-m", "One sentence")
+    a("resume", "example")
+    a("open", "example")
+    assert "and that's it." in a.text(PIECE) and "before your next flight" in a.text(PIECE)
+
+
+def test_session_branch_with_any_name_replaces_the_older_draft(world):
+    a = world.a
+    a.edit(PIECE, "Save this for your next trip.", "First change.")
+    a("save")
+    b = world.fresh("b")
+    b.git("checkout", "-q", "-b", "claude/thread-xyz")
+    b("open", "example")
+    b.edit(PIECE, "First change.", "Second change.")
+    b("save")
+    out = world.fresh("c")("resume", "example")
+    assert "origin/claude/thread-xyz" in out and "TWO DIFFERENT" not in out
+
+
+def test_competing_edits_are_both_kept(world):
+    a = world.a
+    a.edit(PIECE, "Save this for your next trip.", "Start.")
+    a("save")
+    b = world.fresh("b")
+    b("open", "example")
+    a.edit(PIECE, "Start.", "Ending from A.")
+    a("save")
+    b.edit(PIECE, "Start.", "Ending from B.")
+    assert "two drafts" in b("save", ok=3)
+    c = world.fresh("c")
+    out = c("resume", "example", ok=3)
+    assert "TWO DIFFERENT DRAFTS" in out
+    assert "Two different drafts" in c("open", "example", ok=3)
+    diff = c("compare", "demo-01")
+    assert "Ending from A." in diff and "Ending from B." in diff
+    alt = next(line.split()[0] for line in out.splitlines() if "-alt-" in line)
+    c("resolve", "demo-01", "--keep", alt, "--over", "draft/example/demo-01")
+    assert "Ending from B." in c.text(PIECE)
+    d = world.fresh("d")
+    assert "TWO DIFFERENT" not in d("resume", "example")
+    assert "Ending from A." in d.git("log", "-p", "--all", "--", PIECE)
+
+
+def test_offline_save_is_reported_and_recovers(world):
+    a = world.a
+    a.edit(PIECE, "Save this for your next trip.", "Written on a plane.")
+    world.offline(True)
+    out = a("save", ok=2)
+    assert "NOT in the cloud yet" in out
+    assert "Working from this computer's copy" in a("resume", "example")
+    world.offline(False)
+    assert "Written on a plane." not in world.fresh("early").git("log", "-p", "--all")
+    assert "Saved to the cloud and checked" in a("save")
+    b = world.fresh("b")
+    b("open", "example")
+    assert "Written on a plane." in b.text(PIECE)
+
+
+def test_accept_moves_main_and_never_forces(world):
+    a = world.a
+    a.edit(PIECE, "Save this for your next trip.", "Agreed line.")
+    a("save")
+    assert "Add --yes" in a("accept", ok=1)
+    b = world.fresh("b")
+    b.edit("preferences.md", "|---|---|---|", "|---|---|---|\n| 2026-01-01 | all | Calm music |")
+    b("save", "-m", "Preference")
+    b("accept", "--yes")
+    assert "Saved to the cloud and checked. main" in a("accept", "--yes")
+    c = world.fresh("c")
+    assert "Agreed line." in c.text(PIECE) and "Calm music" in c.text("preferences.md")
+    assert "Drafts not yet agreed" not in c("resume")
+
+
+def test_credentials_and_signed_links_are_blocked(world):
+    a = world.a
+    for bad in ("ghp_" + "a1B2" * 10, "https://x.example.com/v.mp4?X-Amz-Signature=" + "ab12" * 16):
+        a.edit(PIECE, "Fictional example.", bad + " Fictional example.")
+        out = a("save", ok=4)
+        assert "Nothing was saved" in out and bad not in out
+        a.edit(PIECE, bad + " Fictional example.", "Fictional example.")
+    assert a.git("branch", "--show-current") == "main"
+
+
+def test_new_project_and_brief_to_brief_loop(world):
+    a = world.a
+    out = a("scout", "example", STUDIO_NOW="2026-01-12T15:00:00Z")
+    path = out.split()[1].splitlines()[0]
+    text = a.text(path)
+    assert "Lesson show-real-destination" in text and "16 per 1,000 reached" in text and "not available" in text
+    assert "Still needed" in a("scout", "example", "--check", path, ok=1)
+    ideas = "\n\n".join(f"### {n}. Idea {n}\n\n" + "\n".join(f"- {f}: yes" for f in
+            ("Viewer payoff", "Visible proof", "Timeliness", "Save or share reason", "Uncertainty")) for n in (1, 2, 3))
+    from studio.util import dump_md, parse_md, set_section
+    meta, body = parse_md(text)
+    meta["winner"] = "Find your hotel with no signal"
+    for k, v in (("Ideas", ideas), ("Script", "This is my hotel, and I have no signal."), ("Opening shot", "Hotel pin, airplane icon."),
+                 ("First six seconds", "Zoom to the pin."),
+                 ("How the lesson was applied", "Lesson show-real-destination: x\nThe pin is a real hotel. Length and audience stay the same.")):
+        body = set_section(body, k, v)
+    with open(a.file(path), "w") as f:
+        f.write(dump_md(meta, body))
+    with open(a.file(path[:-3] + ".sources.md"), "a") as f:
+        f.write("| Maps work offline | https://example.com | 2026-01-12 | yes | menu names move |\n")
+    assert "complete" in a("scout", "example", "--check", path)
+    a("piece", path, "demo-02")
+    assert "applied" not in a("save")
+    b = world.fresh("b")
+    b("open", "example")
+    out = b("next", "example")
+    assert "Find your hotel with no signal" in out and "This is my hotel" in out and "Record the take" in out
+    assert "show-real-destination" in b.text("pieces/example/demo-02/piece.md")
+
+
+def test_morning_brief_once_per_day_even_after_manual_requests(world):
+    a = world.a
+    sched = a.file("automations", "schedules", "morning-brief.json")
+    assert "morning-brief: off" in a("automations", "--run")
+    s = json.load(open(sched))
+    s["enabled"] = True
+    json.dump(s, open(sched, "w"))
+    a("scout", "example", STUDIO_NOW="2026-07-01T13:00:00Z")                              # manual, 9:00 Eastern
+    assert "8:00 a.m." in a("scout", "example", "--morning", STUDIO_NOW="2026-07-01T11:30:00Z", ok=3)
+    assert "waiting until 08:07" in a("automations", "--run", STUDIO_NOW="2026-07-01T12:01:00Z")
+    assert ": started" in a("automations", "--run", STUDIO_NOW="2026-07-01T14:00:00Z")
+    assert "already done today" in a("automations", "--run", STUDIO_NOW="2026-07-01T14:30:00Z")
+    a("save")
+    b = world.fresh("b")                                                                   # another session, retrying
+    json.dump(s, open(b.file("automations", "schedules", "morning-brief.json"), "w"))
+    assert "already done today" in b("automations", "--run", STUDIO_NOW="2026-07-01T15:00:00Z")
+    assert ": started" in b("automations", "--run", STUDIO_NOW="2026-07-02T03:59:00Z".replace("02T03:59", "02T13:59"))
+    assert len([n for n in os.listdir(a.file("briefs", "example")) if n.endswith("morning.md")]) == 1

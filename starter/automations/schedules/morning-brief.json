@@ -1,0 +1,12 @@
+{
+  "id": "morning-brief",
+  "enabled": false,
+  "project": "example",
+  "does": "morning brief",
+  "at": "08:07",
+  "time_zone": "{{time_zone}}",
+  "output": "briefs/{project}/{day}-morning.md",
+  "external_effects": "none",
+  "duplicate_prevention": "one file name per day, checked on every saved branch before starting",
+  "missed_run": "starts later the same day; earlier days are not filled in"
+}

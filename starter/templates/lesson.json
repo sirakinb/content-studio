@@ -1,0 +1,11 @@
+{
+  "id": "short-name-of-the-lesson",
+  "version": 1,
+  "observation": "What the numbers say, with raw counts.",
+  "explanation": "One possible reason.",
+  "alternative": "Another reason that would also fit.",
+  "test": "The one thing to change next.",
+  "stays_fixed": "What must not change.",
+  "success_measure": "The number to compare, and when.",
+  "review_date": "2026-02-01"
+}

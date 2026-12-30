@@ -1,0 +1,20 @@
+# Import existing work
+
+For folders you already have on a computer. It copies. It never moves, renames or deletes your files.
+
+1. Write a private plan that lists only the folders you mean. Keep it outside this public repository.
+
+```
+{"groups": [
+  {"name": "first project notes", "root": "~/Projects/first", "include": ["*.md"], "exclude": ["drafts/*"], "to": "projects/first/notes"},
+  {"name": "first project originals", "root": "~/Projects/first/video", "include": ["*.mov"], "to": "media:original", "licence": "recorded by the creator"}
+]}
+```
+
+2. `studio import plan.json` shows counts, sizes, duplicates, blocked files and a preview code. It copies nothing.
+3. If that's right: `studio import plan.json --approve CODE`. It imports exactly what the preview showed. If any file changed, it stops and shows a new preview.
+4. `studio save`, then `studio media verify`.
+
+It never follows links out of the folder you listed. It always skips key files, databases, sign-in files and session logs, and it blocks text that looks like a credential or a temporary link. Media streams straight to private storage, so it needs almost no free space.
+
+Keep the originals until both the cloud copy and an SSD snapshot are verified and a test restore has worked.

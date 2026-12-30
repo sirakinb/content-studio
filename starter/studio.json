@@ -1,0 +1,26 @@
+{
+  "format": 1,
+  "creator": "{{creator}}",
+  "time_zone": "{{time_zone}}",
+  "main_branch": "main",
+  "guide": "{{guide}}",
+  "media": {
+    "kind": "none",
+    "account_id": "",
+    "bucket": "",
+    "forbidden_account_ids": []
+  },
+  "style": {
+    "avoid": []
+  },
+  "research": {
+    "paid": false
+  },
+  "publishing": {
+    "live": false
+  },
+  "backup": {
+    "repositories": {},
+    "not_captured": []
+  }
+}
