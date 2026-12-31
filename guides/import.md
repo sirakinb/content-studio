@@ -11,6 +11,8 @@ For folders you already have on a computer. It copies. It never moves, renames o
 ]}
 ```
 
+To link media to a piece, add `"piece": "demo-01"` to the group. Use the piece's id alone, and create the piece first.
+
 2. `studio import plan.json` shows counts, sizes, duplicates, blocked files and a preview code. It copies nothing.
 3. If that's right: `studio import plan.json --approve CODE`. It imports exactly what the preview showed. If any file changed, it stops and shows a new preview.
 4. `studio save`, then `studio media verify`.
