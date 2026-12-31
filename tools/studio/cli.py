@@ -253,7 +253,7 @@ def cmd_next(a):
         return
     waiting = [(n, parse_md(g("show", f"{o['ref']}:{n}").stdout)[0]) for o in g.other_work() for n in o["files"].get(pid, [])
                if n.startswith("briefs/") and n.endswith(".md") and not n.endswith(".sources.md")]
-    waiting = [x for x in waiting if not x[1].get("piece")]
+    waiting = [x for x in waiting if not x[1].get("piece") and x[1].get("status") in (None, "", "open")]
     if waiting:
         path, meta = max(waiting, key=lambda x: x[0])
         print(f"A saved brief is waiting: {path}. Pick: {meta.get('winner') or 'not recorded'}.\nTo continue it: ./studio open {pid}")
