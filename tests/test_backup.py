@@ -349,3 +349,34 @@ def test_unattended_import_stops_when_the_key_is_refused(world, tmp_path):
             raise StudioError("Private storage refused this key.")
     with pytest.raises(StudioError, match="run the same command"):
         importer.run_unattended(r, code, media=Media(r, Refused(open_store(r), ())), say=lambda x: None)
+
+
+def test_private_folder_keeps_names_and_text_out_of_the_records(world, tmp_path):
+    a = world.a
+    src = tmp_path / "secret-source"
+    (src / "Zebediah calls").mkdir(parents=True)
+    (src / "Zebediah calls" / "talk.mp4").write_bytes(b"video" * 50)
+    (src / "Zebediah calls" / "talk copy.mp4").write_bytes(b"video" * 50)
+    (src / "leads.csv").write_text("name\nQuillfeather\n")
+    (src / "blank.txt").write_text("")
+    (src / "bad.txt").write_text("aws_key = AKIA" + "ABCDEFGHIJKLMNOP")
+    (src / ".env").write_text("X=1")
+    plan = tmp_path / "plan.json"
+    plan.write_text(json.dumps({"groups": [{"name": "demo/private-one", "root": str(src), "include": ["*"], "to": "media:original", "private": True}]}))
+    out = a("import", plan)
+    assert "to import: 2" in out and "credential or signed link: 1" in out and "empty file, skipped: 1" in out
+    code = out.split("Preview code: ")[1].split()[0]
+    assert "--unattended" in a("import", plan, "--approve", code, ok=None)
+    a("import", plan, "--approve", code, "--unattended")
+    cloud = world.fresh("b")                                          # read what actually reached the cloud copy
+    cloud.git("checkout", "-q", next(b for b in cloud.git("branch", "-r", "--format=%(refname:short)").split() if "draft" in b))
+    names = cloud.git("ls-files").split("\n")
+    seen = "\n".join(names) + "".join(cloud.text(n) for n in names) + cloud.git("log", "--all", "--format=%B")
+    assert "private file.mp4" in seen
+    for word in ("Zebediah", "Quillfeather", "leads", "talk"):
+        assert word.lower() not in seen.lower()
+    assert "demo/private-one: private, 3 files" in a("library", "private")
+    assert "--private" in a("library", "demo/private-one", "--to", tmp_path / "no", ok=None) and not (tmp_path / "no").exists()
+    cloud("library", "demo/private-one", "--to", tmp_path / "back", "--private")
+    for rel in ("Zebediah calls/talk.mp4", "Zebediah calls/talk copy.mp4", "leads.csv"):
+        assert (tmp_path / "back" / rel).read_bytes() == (src / rel).read_bytes()

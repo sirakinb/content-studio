@@ -2,6 +2,10 @@
 
 Updating the guide never touches your private records. Pull this repository, then run `./studio doctor`.
 
+## 0.1.5
+
+- Import can now take private folders, such as client files or group calls. Names and text from them stay out of the records, and opening one needs `--private`.
+
 ## 0.1.4
 
 - `library` finds older imported work and can put a folder back together, in the cloud or on a computer, with its original file names and layout.

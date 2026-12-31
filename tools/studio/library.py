@@ -44,9 +44,35 @@ def find(records, words):
     return {g: f for g, f in sorted(groups(records).items()) if all(w in g.lower() for w in words)}
 
 
-def rebuild(records, media, group, to, say=print):
+def private_groups(records):
+    """{group: [its file lists]}. The records hold no names from these, only where each list is stored."""
+    out = {}
+    for d in receipts(records):
+        for x in d.get("private", []):
+            rows = out.setdefault(x["group"], [])
+            if x["list"] not in [r["list"] for r in rows]:
+                rows.append(x)
+    return out
+
+
+def _private_files(records, media, group):
+    """Read a private group's file lists from private storage. A later list replaces the same path in an earlier one."""
+    by_sha = {m["sha256"]: m["id"] for m in media.all()}
+    files = {}
+    for x in private_groups(records).get(group, []):
+        for f in read_json(media.get(x["list"]))["files"]:
+            files[f["path"]] = {"sha256": f["sha256"], "size": f["size"], "media": by_sha[f["sha256"]]}
+    return files
+
+
+def rebuild(records, media, group, to, say=print, private=False):
     """Copy one group into a folder with its original layout. Never replaces a different file."""
-    files = groups(records).get(group)
+    if group in private_groups(records):
+        if not private:
+            raise StudioError(f"{group} is private. Open it only when the creator asks for it by name, and add --private.")
+        files = _private_files(records, media, group)
+    else:
+        files = groups(records).get(group)
     if not files:
         near = list(find(records, group))[:8]
         raise StudioError(f"There's no imported folder called {group}." + (f" Did you mean: {', '.join(near)}?" if near else " Run ./studio library to see them."))
