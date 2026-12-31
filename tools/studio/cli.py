@@ -182,7 +182,7 @@ def _script(r, pid, piece, quiet=False):
         print("The script isn't ready to show. Fix:\n  " + "\n  ".join(bad))
         return 1
     if not quiet:
-        print("The script passes the checks a tool can make.")
+        print("No misses a tool can see. That doesn't mean the script is good. Only the creator decides that.")
         if rules.get("ask_yourself"):
             print("Read it aloud and answer these before showing it:\n  " + "\n  ".join(rules["ask_yourself"]))
     return 0

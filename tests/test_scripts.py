@@ -36,11 +36,11 @@ def test_script_rules(world):
 
     write(a, GOOD)
     out = a("script", "demo-01")
-    assert "passes" in out and "make sense alone" in out
+    assert "No misses" in out and "make sense alone" in out
     write(a, GOOD.replace("Acme Maps works", "This works"))
     assert "names nothing" in a("script", "demo-01", ok=1)
     write(a, GOOD.replace("Acme Maps works", "This works"), extra="## Opening payoff\n\nThe map loads in airplane mode.\n\n## Where each choice comes from\n\nx\n")
-    assert "passes" in a("script", "demo-01")
+    assert "No misses" in a("script", "demo-01")
 
 
 def test_version_matches_the_newest_change():
