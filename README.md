@@ -1,36 +1,41 @@
 # Content Studio
 
-One starting point for Sir AkinB’s content work. Open this folder in Claude Code or Codex, or give a project the [working instructions](AGENTS.md) and [workflow](Workflow.md). Describe the outcome you want. You do not have to install each guide as a skill.
+A small, file-based studio for one creator and any assistant. Ask for what you want in plain words. Your ideas, drafts, approvals and results live in your own private repository, your media lives in your own private storage, and this public guide holds only the method and the tools.
 
-## Start with a request
+## What to ask for
 
-| Ask | What to expect |
-| --- | --- |
-| “Scout three stories I could record today.” | Three ranked ideas with research, a visible opening and one recommended spoken take |
-| “Here’s my recording. Edit it like the creator interview.” | The strongest usable take, an excerpt map, a cover and a review copy where media tools are available |
-| “Make this a Post Social walkthrough.” | A product demonstration with real steps and one outcome |
-| “Use Adzo for this idea.” | The appropriate character treatment, voice and continuity references |
-| “Pick up The Caged Oga.” | A check of the episode, last cut and continuity before planning changes |
-| “Review what worked.” | Comparable observations, one decision and a next test |
+| Ask | What happens |
+|---|---|
+| "Resume Content Studio." | Finds your latest saved draft, wherever it was saved, and tells you the next step |
+| "Scout today." | Three ranked ideas, one spoken script, an opening shot and a plan for the first six seconds |
+| "Here's my recording. Prepare it." | Keeps the original, makes an edit and cover, and packages one version for review |
+| "Prepare distribution." | Shows exactly what would go out and every reason to stop. It doesn't publish |
+| "Review performance." | Records results with their age and audience, and picks one thing to test next |
+| "Back up Content Studio to my SSD." | Adds a dated, verified snapshot to a drive you chose |
+| "Restore Content Studio locally." | Previews, then rebuilds one project or everything in a new folder |
 
-[How to work](Workflow.md) · [Resume a piece](Handoff.md)
+## Start here
 
-## Where each guide fits
+- Setting up for the first time: [guides/setup.md](guides/setup.md)
+- Using Claude, Codex or T3 Code: [guides/assistants.md](guides/assistants.md)
+- Backing up and restoring: [guides/backup-and-restore.md](guides/backup-and-restore.md)
+- How the work gets done: [Workflow.md](Workflow.md)
+- For assistants: [AGENTS.md](AGENTS.md)
 
-Use the smallest relevant source. Some links require access to the original repository.
+## Try it without connecting anything
 
-| Guide | When it helps |
-| --- | --- |
-| [aki-reel-studio](https://github.com/sirakinb/aki-reel-studio) | Personal Reel workflow from scouting through review |
-| [big-picture-reels-playbook](https://github.com/sirakinb/big-picture-reels-playbook) | Market research, ranking and weekly comparisons |
-| [reel-formats](https://github.com/sirakinb/reel-formats) | Branded examples, format selection and production treatments |
-| [short-form-formats](https://github.com/sirakinb/short-form-formats) | Reusable starter projects for a different brand or missing template |
-| [ai-short-form-director](https://github.com/sirakinb/ai-short-form-director) | Original episodic drama, from series planning to cut review |
-| [aki-skills](https://github.com/sirakinb/aki-skills) | Optional short brief or film recovery outline |
-| [aki-playbooks](https://github.com/sirakinb/aki-playbooks) | Optional factual and episode continuity checks |
+You need Git and Python 3.9 or newer. Rendering also needs ffmpeg.
 
-## Use across computers
+```
+git clone https://github.com/sirakinb/content-studio
+cd content-studio
+./studio setup --creator "Your name" --time-zone America/New_York          # preview only
+./studio setup --creator "Your name" --time-zone America/New_York --apply  # creates ../studio-records
+./studio next example
+```
 
-The guide can travel by Git. Keep live project notes, recordings, credentials and access links in a separate workspace. In a fresh project attach the active brief or a filled handoff separately. A link in this guide does not grant access. If only this guide is present, use the self-contained instructions and say exactly what’s missing for the next step.
+The example is fictional. Run the tests with `python3 -m pytest tests`.
 
-The Mac workspace can supply local files from Reel Studio, Otto and Piper. Cloud projects need access to their own copies or connected sources. No background service starts from this repository.
+## What it never does
+
+It has no code that publishes, messages people, switches on an automation or deletes stored media. A saved draft is never treated as an approval, and approving an edit is never treated as permission to release it.

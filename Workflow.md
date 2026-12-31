@@ -13,7 +13,7 @@ Rank three candidates by what a stranger gains, how clearly the result can be sh
 | The material | Opening | Keep watching for |
 | --- | --- | --- |
 | Tool tutorial or collection | Recognizable product plus visible payoff, or a count and specific use | A real action and result per beat. Skip invented examples when real screens are available. |
-| Cinematic news | Deliver the tension in an authentic excerpt or a precise line | Aki connects a second excerpt to what changed. Separate the guest cut map from the recording script. |
+| Cinematic news | Deliver the tension in an authentic excerpt or a precise line | The creator connects a second excerpt to what changed. Separate the guest cut map from the recording script. |
 | Analysis | A consequential discrepancy shown with the source | A clear interpretation, its limits and a practical consequence |
 | Product or mascot | The task or situation in the actual product world | One outcome, with the character and voice chosen for that project |
 | Episodic drama | The unresolved choice carried from the preceding cut | A change in stakes with consistent actors, props, voice and setting |
@@ -22,7 +22,7 @@ Test the first six seconds with and without sound. The opening should establish 
 
 ## Make and review
 
-Keep one copyable spoken take. Preserve the recording. Trim repeated takes and long gaps without clipping consonants. Use real demonstrations or original source footage in context. For personal Reels, prefer a relaxed, sharp frame of Aki on the cover and a title that states the viewer payoff. Use Pentridge purple where appropriate. Keep dialogue clear and use only available, authorized audio.
+Keep one copyable spoken take. Preserve the recording. Trim repeated takes and long gaps without clipping consonants. Use real demonstrations or original source footage in context. Prefer a relaxed, sharp frame of the creator on the cover and a title that states the viewer payoff. Use the project's own colors and fonts. Keep dialogue clear and use only available, authorized audio.
 
 Check the first frame, scene changes, subtitle timing, claims, audio transitions, cover crop and closing frame. For a series, match the previous ending, speaker order, character knowledge, wardrobe and ambience. Work on a copy. If video tools are unavailable, give the cut map and name the unverified steps.
 

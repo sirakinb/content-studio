@@ -1,4 +1,4 @@
-# Allow only the public guide. Local work stays outside the repository.
+# Allow only the public guide and its tools. Local work stays outside the repository.
 *
 !/.gitignore
 !/README.md
@@ -6,3 +6,19 @@
 !/CLAUDE.md
 !/Workflow.md
 !/Handoff.md
+!/CHANGELOG.md
+!/VERSION
+!/studio
+!/guides/
+!/guides/*.md
+!/tools/
+!/tools/requirements.txt
+!/tools/*.py
+!/tools/studio/
+!/tools/studio/*.py
+!/tests/
+!/tests/*.py
+!/starter/
+!/starter/**
+__pycache__/
+.DS_Store
