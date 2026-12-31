@@ -14,6 +14,7 @@ import time
 from collections import defaultdict
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 
+from .library import receipts
 from .media import ROLES, Media
 from .privacy import PERSONAL, scan_text
 from .util import StudioError, human, read, read_json, sha256_file, sha256_json, stamp, write_json
@@ -28,7 +29,8 @@ def preview(records, plan_file):
     """Read only the allowlisted groups. Returns a report and the exact actions."""
     spec = read_json(plan_file)
     known = {m["sha256"]: m["id"] for m in Media(records, store=object()).all()}
-    seen, actions, groups = {}, [], []
+    seen, actions, same, groups = {}, [], [], []
+    noted = {(x["group"], x["from"], x["sha256"]) for d in receipts(records) for x in d.get("files", []) + d.get("same", [])}
     for g in spec["groups"]:
         root = os.path.realpath(os.path.expanduser(g["root"]))
         row = {"name": g["name"], "counts": defaultdict(int), "bytes": 0, "notes": defaultdict(int)}
@@ -66,11 +68,13 @@ def preview(records, plan_file):
                     continue
                 size = os.path.getsize(path)
                 sha = sha256_file(path)
+                copy = {"group": g["name"], "from": rel, "sha256": sha, "size": size}
                 act = {"group": g["name"], "rel": rel, "path": os.path.realpath(path), "sha256": sha, "size": size}
                 if media_role:
                     act.update(kind="media", role=media_role, licence=g.get("licence"), piece=g.get("piece"))
                     if sha in known:
                         row["counts"]["already stored"] += 1
+                        same.append(copy)
                         continue
                 else:
                     if os.path.splitext(n)[1].lower() not in TEXT:
@@ -95,6 +99,7 @@ def preview(records, plan_file):
                     if os.path.exists(there):
                         if sha256_file(there) == sha:
                             row["counts"]["already imported"] += 1
+                            same.append({**copy, "to": dest})
                             continue
                         if _only_line_endings(there, path):
                             row["counts"]["line endings to put right"] += 1
@@ -104,18 +109,23 @@ def preview(records, plan_file):
                             act["dest"] = f"{base}.import-{sha[:8]}{ext}"
                 if sha in seen and media_role:
                     row["counts"]["duplicate content"] += 1
+                    same.append(copy)
                     continue
                 seen[sha] = rel
                 row["counts"]["to import"] += 1
                 row["bytes"] += size
                 actions.append(act)
-    code = _code(actions)
+    # Nothing is sent twice, but where each repeat came from is kept, so its folder can be put back together later.
+    same = [x for x in same if (x["group"], x["from"], x["sha256"]) not in noted]
+    code = _code(actions, same)
     detail = records.local(f"import-{code}.json")
-    write_json(detail, {"code": code, "made": stamp(), "actions": actions})
-    return {"code": code, "groups": groups, "count": len(actions), "bytes": sum(a["size"] for a in actions), "detail": detail}
+    write_json(detail, {"code": code, "made": stamp(), "actions": actions, "same": same})
+    return {"code": code, "groups": groups, "count": len(actions), "same": len(same), "bytes": sum(a["size"] for a in actions), "detail": detail}
 
 
-def _code(actions):
+def _code(actions, same=()):
+    if not actions and same:
+        return sha256_json([[x["group"], x["from"], x["sha256"]] for x in same])[:12]
     return sha256_json([[a["group"], a["rel"], a["sha256"], a.get("dest") or a.get("role")] for a in actions])[:12]
 
 
@@ -154,7 +164,8 @@ def apply(records, plan_file, code, media=None, say=print):
         raise StudioError(f"The files changed since that preview (it was {code}, now {now_['code']}). Look at the new preview first.", 3)
     media = media or Media(records)
     files, failed = [], []
-    for a in read_json(now_["detail"])["actions"]:
+    detail = read_json(now_["detail"])
+    for a in detail["actions"]:
         try:
             if sha256_file(a["path"]) != a["sha256"]:
                 raise StudioError("changed during import")
@@ -166,8 +177,9 @@ def apply(records, plan_file, code, media=None, say=print):
             files.append({"group": a["group"], "from": a["rel"], "to": where, "sha256": a["sha256"], "size": a["size"]})
         except (StudioError, OSError, UnicodeDecodeError) as e:
             failed.append({"group": a["group"], "from": a["rel"], "why": str(e)})
-    write_json(records.path("imports", f"{code}.json"), {"code": code, "at": stamp(), "files": files, "failed": failed})
-    return {"done": len(files), "failed": failed, "already": False}
+    write_json(records.path("imports", f"{code}.json"), {"code": code, "at": stamp(), "files": files, "failed": failed,
+                                                         "same": detail["same"]})
+    return {"done": len(files), "failed": failed, "already": False, "same": len(detail["same"])}
 
 
 class _Settled(Exception):
@@ -213,8 +225,9 @@ def run_unattended(records, code, use_current=False, media=None, save=None, say=
     detail = records.local(f"import-{code}.json")
     if not os.path.exists(detail):
         raise StudioError("There's no preview with that code on this computer. Run the preview first.")
-    actions = read_json(detail)["actions"]
-    if _code(actions) != code:
+    detail = read_json(detail)
+    actions, same = detail["actions"], detail.get("same", [])
+    if _code(actions, same) != code:
         raise StudioError("The saved preview was edited, so it no longer matches its code. Run the preview again.")
     free = free or (lambda: shutil.disk_usage(records.root).free)
     if free() < keep_free:
@@ -253,7 +266,7 @@ def run_unattended(records, code, use_current=False, media=None, save=None, say=
     def record():
         got = result()
         write_json(records.path("imports", f"{code}.json"), {"code": code, "at": stamp(), "files": got["files"], "failed": got["failed"],
-                                                             "left": got["left"]})
+                                                             "left": got["left"], "same": same})
         return got
 
     def report():
@@ -366,6 +379,8 @@ def _only_one(records, code):
 
 def show(report):
     out = [f"{report['count']} files, {human(report['bytes'])}. Preview code: {report['code']}", ""]
+    if report.get("same"):
+        out[1:1] = [f"{report['same']} repeats to note. They're already stored, so only their folders are recorded."]
     for g in report["groups"]:
         out.append(f"{g['name']}: {human(g['bytes'])}")
         out += [f"  {k}: {v}" for k, v in sorted(g["counts"].items())]

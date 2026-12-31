@@ -131,6 +131,25 @@ class Git:
                 keep.append(d)
         return sorted(keep, key=lambda d: d["saved"], reverse=True)
 
+    def other_work(self):
+        """Saved work that isn't in the agreed copy and isn't a piece, newest first: [{ref, saved, files: {project: [path]}}]."""
+        main, out = self.main_ref(), []
+        if not main:
+            return out
+        refs = sorted(self.draft_refs(), key=lambda r: int(self.out("log", "-1", "--format=%ct", r)), reverse=True)
+        for ref in refs:
+            if any(self.is_ancestor(ref, o["ref"]) for o in out):
+                continue                                             # a newer branch already contains it
+            files = {}
+            for n in self.out("diff", "--name-only", "--diff-filter=AMR", f"{main}...{ref}").splitlines():
+                parts = n.split("/")
+                if parts[0] == "pieces" or parts[-1] in ("index.md", "current.md"):
+                    continue
+                files.setdefault(parts[1] if parts[0] in ("projects", "briefs", "lessons") and len(parts) > 2 else "", []).append(n)
+            if files:
+                out.append({"ref": ref, "saved": self.out("log", "-1", "--format=%cI", ref), "files": files})
+        return out
+
     def by_piece(self, drafts=None):
         out = {}
         for d in self.drafts() if drafts is None else drafts:
@@ -154,9 +173,10 @@ class Git:
             pick = picks[0]
         elif not groups:
             saved = self.draft_projects().get(pid)
-            if saved and pid not in self.r.projects():
-                self._take(saved["ref"])
-                return {"ref": saved["ref"], "piece": None, "offline": offline}
+            other = next((o["ref"] for o in self.other_work() if pid in o["files"]), None)
+            if other or (saved and pid not in self.r.projects()):
+                self._take(other or saved["ref"])
+                return {"ref": other or saved["ref"], "piece": None, "offline": offline}
             self._catch_up_main()
             return {"ref": None, "offline": offline}
         else:

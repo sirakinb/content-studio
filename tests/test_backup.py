@@ -190,6 +190,51 @@ def test_import_keeps_text_byte_for_byte_and_repairs_old_copies(world, tmp_path)
     assert all((src / n).read_bytes() == d for n, d in raw.items())
 
 
+def test_library_puts_an_old_folder_back_together(world, tmp_path):
+    one, two = tmp_path / "one", tmp_path / "two"
+    for d in (one, two):
+        (d / "src").mkdir(parents=True)
+        (d / "src" / "logo.png").write_bytes(b"shared logo")          # the same file in both folders
+    (one / "take.mov").write_bytes(b"first")
+    (two / "take.mov").write_bytes(b"second")
+    (two / "src" / "logo copy.png").write_bytes(b"shared logo")
+    (two / "notes.md").write_bytes(b"plan\r\n")
+    plan = tmp_path / "plan.json"
+    plan.write_text(json.dumps({"groups": [g for n, d in (("one", one), ("two", two)) for g in (
+        {"name": f"example/{n}: bundle", "root": str(d), "include": ["*.png"], "to": "media:bundle", "licence": "mine"},
+        {"name": f"example/{n}: cut", "root": str(d), "include": ["*.mov"], "to": "media:cut", "licence": "mine"},
+        {"name": f"example/{n}: text", "root": str(d), "include": ["*.md"], "to": f"projects/example/sources/{n}"})]}))
+    a = world.a
+    code = a("import", plan).split("Preview code: ")[1].split()[0]
+    a("import", plan, "--approve", code, "--unattended")
+
+    # Receipts made before 0.1.4 have no notes about repeats. A new preview adds them once, and sends nothing.
+    receipt = a.file("imports", f"{code}.json")
+    with open(receipt) as f:
+        old = json.load(f)
+    assert len(old.pop("same")) == 2
+    with open(receipt, "w") as f:
+        json.dump(old, f)
+    out = a("import", plan)
+    assert out.startswith("0 files") and "2 repeats to note" in out
+    code = out.split("Preview code: ")[1].split()[0]
+    assert "2 repeats noted, nothing sent twice" in a("import", plan, "--approve", code)
+    assert "repeats to note" not in a("import", plan)
+
+    assert "example/two: 4 files" in a("library") and "example/one" not in a("library", "TWO")
+    a("save")
+    b = world.fresh("elsewhere")
+    b("open", "example")
+    to = tmp_path / "opened"
+    assert "4 of 4 files" in b("library", "example/two", "--to", to)
+    kept = lambda d: {str(p.relative_to(d)): p.read_bytes() for p in d.rglob("*") if p.is_file()}
+    assert kept(to) == kept(two)
+    (to / "take.mov").write_bytes(b"my new cut")
+    assert "3 of 4 files" in b("library", "example/two", "--to", to, ok=5) and (to / "take.mov").read_bytes() == b"my new cut"
+    assert "Did you mean" in b("library", "two", "--to", to, ok=1)
+    assert "outside your records" in b("library", "example/two", "--to", b.file("copies"), ok=1)
+
+
 class Flaky:
     """A store that drops the connection now and then, and refuses one file every time."""
 

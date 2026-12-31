@@ -17,6 +17,7 @@ To link media to a piece, add `"piece": "demo-01"` to the group. Use the piece's
 3. If that's right: `studio import plan.json --approve CODE`. It imports exactly what the preview showed. If any file changed, it stops and shows a new preview.
    For a large library, add `--unattended`. It asks nothing, waits out lost connections and a full disk, saves the records as it goes and ends with one summary. If the computer restarts, run the same command and it continues. Files that changed after the preview are left out and listed, unless you add `--if-changed current`.
 4. `studio save`, then `studio media verify`.
+5. To reopen an old edit later, `studio library <words>` finds its folder, and `studio library <name> --to <new folder>` puts it back together with its original names and layout, including files that several folders shared.
 
 It never follows links out of the folder you listed. It always skips key files, databases, sign-in files and session logs, and it blocks text that looks like a credential or a temporary link. Media streams straight to private storage, so it needs almost no free space.
 
