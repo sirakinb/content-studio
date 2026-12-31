@@ -164,6 +164,32 @@ def test_import_previews_blocks_and_repeats_safely(world, tmp_path):
     a("save")
 
 
+def test_import_keeps_text_byte_for_byte_and_repairs_old_copies(world, tmp_path):
+    src = tmp_path / "tables"
+    src.mkdir()
+    raw = {"windows.csv": b"a,b\r\n1,2\r\n", "old mac.csv": b"a\rb\r", "mixed.csv": b"a\r\nb\nc", "bom.csv": b"\xef\xbb\xbfa\r\n"}
+    for n, data in raw.items():
+        (src / n).write_bytes(data)
+    plan = tmp_path / "plan.json"
+    plan.write_text(json.dumps({"groups": [{"name": "t", "root": str(src), "include": ["*.csv"], "to": "projects/example/tables"}]}))
+    a = world.a
+    folder = a.file("projects/example/tables")
+    os.makedirs(folder)
+    with open(os.path.join(folder, "windows.csv"), "wb") as f:       # what the earlier version left behind
+        f.write(b"a,b\n1,2\n")
+    with open(os.path.join(folder, "mixed.csv"), "wb") as f:         # somebody's own different file
+        f.write(b"other")
+    out = a("import", plan)
+    assert "line endings to put right: 1" in out and "conflict, both kept: 1" in out
+    code = out.split("Preview code: ")[1].split()[0]
+    a("import", plan, "--approve", code, "--unattended")
+    got = {n: open(os.path.join(folder, n), "rb").read() for n in os.listdir(folder)}
+    kept = [n for n in got if n.startswith("mixed.import-")]
+    assert got.pop("mixed.csv") == b"other" and len(kept) == 1 and got.pop(kept[0]) == raw["mixed.csv"]
+    assert got == {n: d for n, d in raw.items() if n != "mixed.csv"}
+    assert all((src / n).read_bytes() == d for n, d in raw.items())
+
+
 class Flaky:
     """A store that drops the connection now and then, and refuses one file every time."""
 
