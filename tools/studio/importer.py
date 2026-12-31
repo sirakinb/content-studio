@@ -1,12 +1,14 @@
 """Opt-in import from local folders: preview first, then apply exactly what was previewed."""
 from __future__ import annotations
 
+import contextlib
 import fnmatch
 import json
 import os
 import shutil
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 from collections import defaultdict
@@ -14,7 +16,7 @@ from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 
 from .media import ROLES, Media
 from .privacy import PERSONAL, scan_text
-from .util import StudioError, human, read, read_json, sha256_file, sha256_json, stamp, write, write_json
+from .util import StudioError, human, read, read_json, sha256_file, sha256_json, stamp, write_json
 
 NEVER = [".env*", "*.pem", "*.key", "*.p12", "id_rsa*", "auth*.json", "credentials*", "*cookie*", "*.sqlite*", "*.db",
          "*session*.jsonl", ".DS_Store", "*.pyc"]
@@ -91,12 +93,15 @@ def preview(records, plan_file):
                     act.update(kind="text", dest=dest)
                     there = records.path(dest)
                     if os.path.exists(there):
-                        same = sha256_file(there) == sha
-                        row["counts"]["already imported" if same else "conflict, both kept"] += 1
-                        if same:
+                        if sha256_file(there) == sha:
+                            row["counts"]["already imported"] += 1
                             continue
-                        base, ext = os.path.splitext(dest)
-                        act["dest"] = f"{base}.import-{sha[:8]}{ext}"
+                        if _only_line_endings(there, path):
+                            row["counts"]["line endings to put right"] += 1
+                        else:
+                            row["counts"]["conflict, both kept"] += 1
+                            base, ext = os.path.splitext(dest)
+                            act["dest"] = f"{base}.import-{sha[:8]}{ext}"
                 if sha in seen and media_role:
                     row["counts"]["duplicate content"] += 1
                     continue
@@ -114,10 +119,28 @@ def _code(actions):
     return sha256_json([[a["group"], a["rel"], a["sha256"], a.get("dest") or a.get("role")] for a in actions])[:12]
 
 
+def _only_line_endings(there, original):
+    """True for a copy that 0.1.2 or earlier saved with converted line endings. That copy may be put right in place."""
+    with open(there, "rb") as f, open(original, "rb") as g:
+        saved, source = f.read(), g.read()
+    return saved != source and saved == source.replace(b"\r\n", b"\n").replace(b"\r", b"\n")
+
+
 def _import_text(records, a, sha):
-    write(records.path(a["dest"]), read(a["path"]))
-    if sha256_file(records.path(a["dest"])) != sha:
-        raise StudioError("the copy doesn't match the original")
+    """Copy byte for byte, and check the copy before it takes its place."""
+    dest = records.path(a["dest"])
+    os.makedirs(os.path.dirname(dest), exist_ok=True)
+    fd, tmp = tempfile.mkstemp(dir=os.path.dirname(dest), prefix=".tmp-")
+    os.close(fd)
+    try:
+        shutil.copyfile(a["path"], tmp)
+        if sha256_file(tmp) != sha:
+            raise StudioError("the copy doesn't match the original")
+        os.chmod(tmp, 0o644)
+        os.replace(tmp, dest)
+    finally:
+        with contextlib.suppress(FileNotFoundError):
+            os.unlink(tmp)
     return a["dest"]
 
 
@@ -176,7 +199,7 @@ def _one(records, media, a, use_current, lock):
             if bad:
                 raise _Settled("changed after the preview and no longer passes the safety check, left out")
         there = records.path(a["dest"])
-        if os.path.exists(there) and sha256_file(there) != sha:
+        if os.path.exists(there) and sha256_file(there) != sha and not _only_line_endings(there, a["path"]):
             raise _Settled("a different file is already saved there, nothing was replaced")
         where, size = _import_text(records, a, sha), os.path.getsize(a["path"])
     return {"group": a["group"], "from": a["rel"], "to": where, "sha256": sha, "size": size, **({"changed": True} if changed else {})}

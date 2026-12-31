@@ -2,6 +2,10 @@
 
 Updating the guide never touches your private records. Pull this repository, then run `./studio doctor`.
 
+## 0.1.3
+
+- Import now copies text files byte for byte. Before, a file with Windows line endings was saved with its line endings changed and reported as not matching. Run a new preview of the same plan to put those copies right.
+
 ## 0.1.2
 
 - `import --unattended` works through one approved preview without questions. It waits out lost connections, can be stopped and started, and ends with one summary.
