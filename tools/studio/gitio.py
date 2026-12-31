@@ -6,7 +6,7 @@ import subprocess
 
 from .privacy import require_clean
 from .records import TEXT_PARTS
-from .util import StudioError, human, now, parse_md, parse_time, run, sections, sha256_json, stamp
+from .util import StudioError, human, now, parse_md, parse_time, read, run, sections, sha256_json, stamp
 
 MAX_GIT_FILE = 5_000_000
 
@@ -149,6 +149,22 @@ class Git:
             if files:
                 out.append({"ref": ref, "saved": self.out("log", "-1", "--format=%cI", ref), "files": files})
         return out
+
+    def playbook(self):
+        """The newest copy of the creator's playbook, agreed or on a saved draft: (text, where), or None."""
+        name, copies = "playbook.md", []
+        main = self.main_ref()
+        for ref in ([main] if main else []) + self.draft_refs():
+            shown = self("show", f"{ref}:{name}", check=False)
+            if shown.returncode == 0:
+                copies.append((int(self.out("log", "-1", "--format=%ct", ref, "--", name) or 0), shown.stdout, ref))
+        path = self.r.path(name)
+        if os.path.exists(path) and (not copies or name in self.dirty()):
+            return read(path), "this computer, not saved yet"
+        if not copies:
+            return None
+        _, text, ref = max(copies, key=lambda c: c[0])
+        return text, "the agreed copy" if ref == main else f"the saved draft {ref}"
 
     def by_piece(self, drafts=None):
         out = {}
