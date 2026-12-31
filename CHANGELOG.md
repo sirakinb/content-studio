@@ -2,6 +2,10 @@
 
 Updating the guide never touches your private records. Pull this repository, then run `./studio doctor`.
 
+## 0.1.5
+
+- `script <id>` checks a script against your own rules, such as what the first sentence must name and where the ask goes. Rules live in your private records at `projects/<id>/script-rules.json`. `scout --check` applies them too, and `save --piece` tells you when a script misses one. Without that file, nothing changes.
+
 ## 0.1.4
 
 - `library` finds older imported work and can put a folder back together, in the cloud or on a computer, with its original file names and layout.

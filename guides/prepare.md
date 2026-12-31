@@ -1,5 +1,7 @@
 # Prepare a Reel
 
+Writing or changing the script? Run `studio script <id>` before showing it. It checks the script against the project's own `script-rules.json` and lists what only a reader can judge. Fix every miss first.
+
 1. **Keep the original.** `studio media add <recording> --role original --piece <id> --licence "recorded by the creator"`. The original is never changed, and the same file is never stored twice. If the transfer stops, run the same command.
    - From a phone: upload to a place this assistant can read, such as the project thread or an authorized media library, then add that file. Check that the service gives back the original and not a smaller copy.
    - Reusing an older edit? `studio library <words>` finds it. Add `--to <new folder>` to open it with its original layout. Check usage rights again first.

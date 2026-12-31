@@ -5,6 +5,7 @@ import os
 import re
 from zoneinfo import ZoneInfo
 
+from . import scripts
 from .media import Media
 from .render import check_video
 from .util import (StudioError, append_jsonl, check_id, dump_md, human, now, parse_md, parse_time, read, read_json,
@@ -137,6 +138,9 @@ class Work:
         src = path[:-3] + ".sources.md"
         if not os.path.exists(src) or read(src).count("\n|") < 3:
             bad.append("Add at least one checked source to the separate sources file.")
+        rules = scripts.load(self.r, meta["project"]) if meta.get("project") else None
+        if rules and s.get("Script"):
+            bad += scripts.check(body, rules)
         return bad + self.style(s.get("Script", ""))
 
     def style(self, text):
@@ -161,6 +165,9 @@ class Work:
         pm, pb = self.r.load(meta["project"], piece)
         for name, src in (("Opening", "Opening shot"), ("Script", "Script"), ("First six seconds", "First six seconds")):
             pb = set_section(pb, name, s[src])
+        for name in ("Opening payoff", (scripts.load(self.r, meta["project"]) or {}).get("sources_section")):
+            if name and s.get(name):
+                pb = set_section(pb, name, s[name])
         pb = set_section(pb, "Evidence", f"See {os.path.relpath(path, self.r.root)[:-3]}.sources.md")
         self.r.store(meta["project"], piece, pm, pb)
         meta["piece"], meta["status"] = piece, "scripted"

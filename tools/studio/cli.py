@@ -19,6 +19,7 @@ Everyday
 
 Make and review
   ./studio piece <brief> <id>        Turn a finished brief into a piece
+  ./studio script <id>               Check a script against your own rules
   ./studio media add <file> --role original --piece <id> --licence "..."
   ./studio library [words]           Find older imported work. Add --to <folder> to reopen one.
   ./studio render <id>               Make the edit and cover from edit.json
@@ -162,7 +163,34 @@ def cmd_save(a):
             if v:
                 meta[k] = v
         r.store(pid, piece, meta, body)
-    return _saved(Git(r).save(a.message))
+    code = _saved(Git(r).save(a.message))
+    if a.piece:
+        _script(r, *r.find_piece(a.piece), quiet=True)
+    return code
+
+
+def _script(r, pid, piece, quiet=False):
+    from . import scripts
+    meta, body = r.load(pid, piece)
+    rules = scripts.load(r, pid)
+    if rules is None or (quiet and meta.get("stage") != "scripted"):
+        if not quiet:
+            print(f"No script rules for {pid}. Add projects/{pid}/{scripts.NAME} to use this.")
+        return 0
+    bad = scripts.check(body, rules)
+    if bad:
+        print("The script isn't ready to show. Fix:\n  " + "\n  ".join(bad))
+        return 1
+    if not quiet:
+        print("The script passes the checks a tool can make.")
+        if rules.get("ask_yourself"):
+            print("Read it aloud and answer these before showing it:\n  " + "\n  ".join(rules["ask_yourself"]))
+    return 0
+
+
+def cmd_script(a):
+    r = _records(a)
+    return _script(r, *r.find_piece(a.piece))
 
 
 def cmd_compare(a):
@@ -619,6 +647,7 @@ def main(argv=None):
     add("scout", cmd_scout, ("project", {}), ("--morning", {"action": "store_true"}), ("--check", {}))
     add("next", cmd_next, ("project", {}))
     add("piece", cmd_piece, ("brief", {}), ("id", {}))
+    add("script", cmd_script, piece)
     add("media", cmd_media, ("do", {"choices": ["add", "get", "verify", "private"]}), ("target", {"nargs": "?"}),
         ("--role", {"default": "original"}), ("--piece", {}), ("--source", {}), ("--licence", {}), ("--to", {}))
     add("render", cmd_render, piece)
