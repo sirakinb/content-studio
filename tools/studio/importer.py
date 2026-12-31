@@ -31,6 +31,8 @@ def preview(records, plan_file):
         media_role = to[6:] if to.startswith("media:") else None
         if media_role and media_role not in ROLES:
             raise StudioError(f"{g['name']}: unknown media role {media_role}")
+        if g.get("piece") and g["piece"] not in {x[1] for x in records.pieces()}:
+            raise StudioError(f"{g['name']}: there is no piece called {g['piece']} yet. Create it before importing.")
         for folder, dirs, names in os.walk(root, followlinks=False):
             for d in list(dirs):
                 if os.path.islink(os.path.join(folder, d)):
@@ -65,7 +67,11 @@ def preview(records, plan_file):
                     if os.path.splitext(n)[1].lower() not in TEXT:
                         row["counts"]["not a text record"] += 1
                         continue
-                    text = read(path)
+                    try:
+                        text = read(path)
+                    except UnicodeDecodeError:
+                        row["counts"]["not readable as text, skipped"] += 1
+                        continue
                     if scan_text(text):
                         row["counts"]["blocked, looks like a credential or signed link"] += 1
                         continue

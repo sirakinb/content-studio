@@ -136,6 +136,7 @@ def test_import_previews_blocks_and_repeats_safely(world, tmp_path):
     (src / "copy.md").write_text("A lesson")
     (src / "secret.md").write_text("key ghp_" + "a1B2" * 10)
     (src / ".env.md").write_text("X=1")
+    (src / "old encoding.md").write_bytes(b"caf\xe9")
     (outside / "private.md").write_text("no")
     os.symlink(outside, src / "link")
     os.symlink(outside / "private.md", src / "one.md")
@@ -146,7 +147,11 @@ def test_import_previews_blocks_and_repeats_safely(world, tmp_path):
         {"name": "notes", "root": str(src), "include": ["*.md"], "to": "projects/example/notes"},
         {"name": "takes", "root": str(src), "include": ["*.mov"], "to": "media:original", "licence": "mine"}]}))
     a = world.a
+    bad = tmp_path / "bad.json"
+    bad.write_text(json.dumps({"groups": [{"name": "x", "root": str(src), "include": ["*.mov"], "to": "media:original", "piece": "not-made"}]}))
+    assert "no piece called not-made" in a("import", bad, ok=1)
     out = a("import", plan)
+    assert "not readable as text, skipped: 1" in out
     assert "3 files" in out and "looks like a credential" in out and out.count("nested link skipped") >= 1 and "duplicate content: 1" in out
     code = out.split("Preview code: ")[1].split()[0]
     (src / "note.md").write_text("A changed lesson")
