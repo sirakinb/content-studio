@@ -8,7 +8,7 @@ Mark how sure each line is: **(Creator)** they said, chose or corrected it. **(N
 
 ## Styles by name
 
-| When the creator says | It means | Best example |
+| When the creator says | It means | Examples to compare |
 |---|---|---|
 
 ## Rules for everything
