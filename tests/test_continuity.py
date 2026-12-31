@@ -216,3 +216,48 @@ def test_a_new_project_on_a_draft_is_found_by_name_from_a_fresh_copy(world):
     assert "Opened rye-loaf" in b("open", "rye-loaf")
     c = world.fresh("c")
     assert "no pieces yet" in c("open", "garden") and os.path.exists(os.path.join(c.path, "projects/garden/project.md"))
+
+
+def test_a_connection_that_hangs_is_reported_as_pending(world, monkeypatch):
+    from studio.gitio import Git
+    from studio.records import Records
+    a = world.a
+    a.edit(PIECE, "Save this for your next trip.", "Kept on this computer.")
+    shim = os.path.join(str(world.tmp), "bin")
+    os.makedirs(shim)
+    real = subprocess.run(["which", "git"], capture_output=True, text=True).stdout.strip()
+    with open(os.path.join(shim, "git"), "w") as f:
+        f.write(f'#!/bin/sh\n[ "$1" = push ] && exec sleep 30\nexec {real} "$@"\n')
+    os.chmod(f.name, 0o755)
+    for k, v in dict(world.env, PATH=shim + os.pathsep + os.environ["PATH"]).items():
+        monkeypatch.setenv(k, v)
+    g = Git(Records(a.path))
+    call = Git.__call__
+    monkeypatch.setattr(Git, "__call__", lambda self, *x, **k: call(self, *x, **dict(k, timeout=1 if x[0] == "push" else 60)))
+    got = g.save("Slow connection")
+    assert got["state"] == "pending" and got["why"]
+    assert "Kept on this computer." in a.git("show", f"HEAD:{PIECE}")
+
+
+def test_two_saves_that_touch_different_things_are_combined(world):
+    a = world.a
+    a.edit(PIECE, "Save this for your next trip.", "First.")
+    a("save")
+    b = world.fresh("b")
+    b("open", "example")
+    b.edit(PIECE, "First.", "Changed in the cloud.")
+    b("save")
+    os.makedirs(a.file("projects/example/notes"), exist_ok=True)
+    with open(a.file("projects/example/notes/late.md"), "w") as f:
+        f.write("Arrived late")
+    out = a("save")
+    assert "Saved to the cloud and checked" in out and "two drafts" not in out
+    c = world.fresh("c")
+    c("open", "example")
+    assert "Changed in the cloud." in c.text(PIECE) and "Arrived late" in c.text("projects/example/notes/late.md")
+    # The same piece changed in two places still stays as two drafts.
+    a.edit(PIECE, "Changed in the cloud.", "Mac version.")
+    b("open", "example")
+    b.edit(PIECE, "Changed in the cloud.", "Cloud version.")
+    b("save")
+    assert "two drafts" in a("save", ok=None)

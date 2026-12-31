@@ -2,8 +2,15 @@
 from __future__ import annotations
 
 import fnmatch
+import json
 import os
+import shutil
+import subprocess
+import sys
+import threading
+import time
 from collections import defaultdict
+from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 
 from .media import ROLES, Media
 from .privacy import PERSONAL, scan_text
@@ -97,10 +104,21 @@ def preview(records, plan_file):
                 row["counts"]["to import"] += 1
                 row["bytes"] += size
                 actions.append(act)
-    code = sha256_json([[a["group"], a["rel"], a["sha256"], a.get("dest") or a.get("role")] for a in actions])[:12]
+    code = _code(actions)
     detail = records.local(f"import-{code}.json")
     write_json(detail, {"code": code, "made": stamp(), "actions": actions})
     return {"code": code, "groups": groups, "count": len(actions), "bytes": sum(a["size"] for a in actions), "detail": detail}
+
+
+def _code(actions):
+    return sha256_json([[a["group"], a["rel"], a["sha256"], a.get("dest") or a.get("role")] for a in actions])[:12]
+
+
+def _import_text(records, a, sha):
+    write(records.path(a["dest"]), read(a["path"]))
+    if sha256_file(records.path(a["dest"])) != sha:
+        raise StudioError("the copy doesn't match the original")
+    return a["dest"]
 
 
 def apply(records, plan_file, code, media=None, say=print):
@@ -121,15 +139,206 @@ def apply(records, plan_file, code, media=None, say=print):
                 rec, how = media.add(a["path"], a["role"], piece=a.get("piece"), source=f"import {a['group']}", licence=a["licence"])
                 where = rec["id"]
             else:
-                write(records.path(a["dest"]), read(a["path"]))
-                where = a["dest"]
-                if sha256_file(records.path(where)) != a["sha256"]:
-                    raise StudioError("the copy doesn't match the original")
+                where = _import_text(records, a, a["sha256"])
             files.append({"group": a["group"], "from": a["rel"], "to": where, "sha256": a["sha256"], "size": a["size"]})
         except (StudioError, OSError, UnicodeDecodeError) as e:
             failed.append({"group": a["group"], "from": a["rel"], "why": str(e)})
     write_json(records.path("imports", f"{code}.json"), {"code": code, "at": stamp(), "files": files, "failed": failed})
     return {"done": len(files), "failed": failed, "already": False}
+
+
+class _Settled(Exception):
+    """This file is finished with, for a reason that belongs in the summary."""
+
+
+def _one(records, media, a, use_current, lock):
+    """Import one approved file. Raises _Settled when trying again would not help."""
+    if not os.path.isfile(a["path"]):
+        raise _Settled("no longer there")
+    sha, changed = sha256_file(a["path"]), False
+    if sha != a["sha256"]:
+        if not use_current:
+            raise _Settled("changed after the preview, left out")
+        changed = True
+    if a["kind"] == "media":
+        # Uploads run side by side. Only the small record that links a piece is written one at a time.
+        rec, _ = media.add(a["path"], a["role"], source=f"import {a['group']}", licence=a.get("licence"))
+        if a.get("piece"):
+            with lock:
+                media.link(a["piece"], a["role"], rec["id"])
+        where, sha, size = rec["id"], rec["sha256"], rec["size"]
+    else:
+        if changed:
+            try:
+                bad = scan_text(read(a["path"]))
+            except UnicodeDecodeError:
+                bad = True
+            if bad:
+                raise _Settled("changed after the preview and no longer passes the safety check, left out")
+        there = records.path(a["dest"])
+        if os.path.exists(there) and sha256_file(there) != sha:
+            raise _Settled("a different file is already saved there, nothing was replaced")
+        where, size = _import_text(records, a, sha), os.path.getsize(a["path"])
+    return {"group": a["group"], "from": a["rel"], "to": where, "sha256": sha, "size": size, **({"changed": True} if changed else {})}
+
+
+def run_unattended(records, code, use_current=False, media=None, save=None, say=print, workers=4, tries=6,
+                   pause=5, longest=300, save_every=900, give_up=48 * 3600, keep_free=400_000_000, free=None):
+    """Work through one approved preview until every file is done or listed. Safe to stop and start again.
+
+    It asks nothing. A lost connection means waiting, not failing. It never adds a file that wasn't in the preview."""
+    detail = records.local(f"import-{code}.json")
+    if not os.path.exists(detail):
+        raise StudioError("There's no preview with that code on this computer. Run the preview first.")
+    actions = read_json(detail)["actions"]
+    if _code(actions) != code:
+        raise StudioError("The saved preview was edited, so it no longer matches its code. Run the preview again.")
+    free = free or (lambda: shutil.disk_usage(records.root).free)
+    if free() < keep_free:
+        raise StudioError(f"Only {human(free())} is free on this disk. Free up some space, then run the same command.", 6)
+    guard = _only_one(records, code)
+    media = media or Media(records)
+    media.store                                          # a missing key stops here, before anything starts
+    journal, name = records.local(f"run-{code}.jsonl"), lambda a: f"{a['group']}\0{a['rel']}"
+    settled = {}
+    if os.path.exists(journal):
+        with open(journal, encoding="utf-8") as f:
+            for line in f:
+                try:
+                    row = json.loads(line)
+                except ValueError:
+                    continue                             # the last line can be cut short by a power loss
+                settled[f"{row['group']}\0{row['from']}"] = row
+    todo = [a for a in actions if name(a) not in settled]
+    total, begun = sum(a["size"] for a in actions), time.monotonic()
+    lock, misses, delay = threading.Lock(), defaultdict(int), pause
+    awake = subprocess.Popen(["caffeinate", "-i", "-s", "-w", str(os.getpid())]) if sys.platform == "darwin" and shutil.which("caffeinate") else None
+
+    def note(row):
+        settled[f"{row['group']}\0{row['from']}"] = row
+        with open(journal, "a", encoding="utf-8") as f:
+            f.write(json.dumps(row, ensure_ascii=False) + "\n")
+            f.flush()
+            os.fsync(f.fileno())
+
+    def result():
+        rows = [settled[name(a)] for a in actions if name(a) in settled]
+        files, failed = [r for r in rows if "to" in r], [r for r in rows if "why" in r]
+        return {"done": len(files), "failed": failed, "changed": [r for r in files if r.get("changed")],
+                "bytes": sum(r["size"] for r in files), "left": len(actions) - len(rows), "files": files}
+
+    def record():
+        got = result()
+        write_json(records.path("imports", f"{code}.json"), {"code": code, "at": stamp(), "files": got["files"], "failed": got["failed"],
+                                                             "left": got["left"]})
+        return got
+
+    def report():
+        got = result()
+        say(f"{stamp()} {got['done']} of {len(actions)} files, {human(got['bytes'])} of {human(total)}, {len(got['failed'])} left out")
+
+    last_save = last_word = last_good = time.monotonic()
+    say(f"Starting: {len(todo)} files to go, {len(settled)} already settled. You can stop this and run it again at any time.")
+    try:
+        with ThreadPoolExecutor(workers) as pool:
+            while todo:
+                queue, again, running, down = list(todo), [], {}, False
+                while queue or running:
+                    due = save and time.monotonic() - last_save > save_every
+                    if due and not running:              # nothing is being written, so the records are complete
+                        record()
+                        _try_save(save, say)
+                        last_save, due = time.monotonic(), False
+                    if free() < keep_free:              # wait for space instead of filling the disk
+                        down = True
+                    while queue and len(running) < workers and not down and not due:
+                        a = queue.pop(0)
+                        running[pool.submit(_one, records, media, a, use_current, lock)] = a
+                    if not running:
+                        break                            # the connection is down, so wait before the next pass
+                    for f in wait(running, timeout=30, return_when=FIRST_COMPLETED).done:
+                        a = running.pop(f)
+                        base = {"group": a["group"], "from": a["rel"]}
+                        try:
+                            note(f.result())
+                            last_good, delay = time.monotonic(), pause
+                        except _Settled as e:
+                            note(dict(base, why=str(e)))
+                        except Exception as e:           # noqa: BLE001 - one odd file must not end a night's work
+                            why = str(e) or type(e).__name__
+                            if "refused this key" in why:
+                                raise StudioError(why + " Everything so far is kept. Fix the key, then run the same command.", 4)
+                            if _offline(e, why) and not _reachable(media):
+                                down = True
+                                again.append(a)
+                            else:
+                                misses[name(a)] += 1
+                                if misses[name(a)] >= tries:
+                                    note(dict(base, why=why[:200]))
+                                else:
+                                    again.append(a)
+                    if time.monotonic() - last_word > 60:
+                        last_word = time.monotonic()
+                        report()
+                todo = queue + again
+                if todo:
+                    if time.monotonic() - last_good > give_up:
+                        say("Nothing has got through for a long time, so this stopped. Run the same command to continue.")
+                        break
+                    if free() < keep_free:
+                        say(f"{stamp()} Only {human(free())} is free on this disk, so nothing more is sent until there's space.")
+                    say(f"{stamp()} Waiting {delay:g} seconds, then trying {len(todo)} files again.")
+                    time.sleep(delay)
+                    delay = min(delay * 2, longest)
+        got = record()
+        if save:
+            for _ in range(tries):
+                if _try_save(save, say):
+                    break
+                time.sleep(min(delay, longest))
+        got["minutes"] = round((time.monotonic() - begun) / 60)
+        return got
+    finally:
+        if awake:
+            awake.terminate()
+        guard.close()
+
+
+def _offline(e, why):
+    low = f"{type(e).__name__} {why}".lower()
+    return any(w in low for w in ("can't be reached", "timed out", "timeout", "connection", "cut off", "returned an error: 5",
+                                  "slowdown", "incompleteread", "ssl"))
+
+
+def _reachable(media):
+    """One small question to storage. If it answers, the trouble is with the file, not the connection."""
+    try:
+        media.store.size("studio-doctor-check")
+        return True
+    except Exception:                                    # noqa: BLE001
+        return False
+
+
+def _try_save(save, say):
+    try:
+        got = save()
+        say(f"{stamp()} Records: {got['state']}" + (f", {got['why']}" if got.get("why") else ""))
+        return got["state"] != "pending"
+    except StudioError as e:
+        say(f"{stamp()} Records not saved yet: {e}")
+        return False
+
+
+def _only_one(records, code):
+    f = open(records.local(f"run-{code}.lock"), "w")
+    try:
+        import fcntl
+        fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except ImportError:
+        pass
+    except OSError:
+        raise StudioError("This import is already running on this computer.", 3)
+    return f
 
 
 def show(report):

@@ -466,6 +466,18 @@ def cmd_restore(a):
 def cmd_import(a):
     from . import importer
     r = _records(a)
+    if a.unattended:
+        if not a.approve:
+            raise StudioError("Preview first. Then add --approve with the code, together with --unattended.")
+        from .gitio import Git
+        got = importer.run_unattended(r, a.approve, a.if_changed == "current", say=lambda x: print(x, flush=True),
+                                      save=lambda: Git(r).save(f"Import {a.approve}"))
+        print(f"\nImported and checked {got['done']} files, {human(got['bytes'])}. {len(got['failed'])} left out. {got['left']} still to go.")
+        for f in got["changed"]:
+            print(f"  changed after the preview, current version saved: {f['group']}/{f['from']}")
+        for f in got["failed"]:
+            print(f"  left out: {f['group']}/{f['from']}: {f['why']}")
+        return 6 if got["left"] else 5 if got["failed"] else 0
     if a.approve:
         got = importer.apply(r, a.plan, a.approve)
         if got["already"]:
@@ -583,7 +595,8 @@ def main(argv=None):
     add("backup", cmd_backup)
     add("restore", cmd_restore, ("--to", {"required": True}), ("--from", {"dest": "source", "default": "cloud"}), ("--project", {}),
         ("--snapshot", {}), ("--apply", {"action": "store_true"}))
-    add("import", cmd_import, ("plan", {}), ("--approve", {}))
+    add("import", cmd_import, ("plan", {}), ("--approve", {}), ("--unattended", {"action": "store_true"}),
+        ("--if-changed", {"choices": ["skip", "current"], "default": "skip"}))
     add("automations", cmd_automations, ("--run", {"action": "store_true"}))
     add("setup", cmd_setup, ("--to", {"default": os.path.join(os.path.dirname(_root()), "studio-records")}),
         ("--creator", {"default": "Your name"}), ("--time-zone", {"default": "America/New_York"}), ("--github", {}),

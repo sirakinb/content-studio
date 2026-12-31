@@ -162,3 +162,119 @@ def test_import_previews_blocks_and_repeats_safely(world, tmp_path):
     assert not os.path.exists(a.file("projects/example/notes/secret.md")) and (src / "note.md").exists()
     assert str(tmp_path) not in a.text(f"imports/{code}.json")
     a("save")
+
+
+class Flaky:
+    """A store that drops the connection now and then, and refuses one file every time."""
+
+    def __init__(self, inner, drop):
+        self.inner, self.drop, self.kind = inner, drop, inner.kind
+        self.puts = 0
+
+    def put(self, key, path, sha):
+        from studio.util import StudioError
+        self.puts += 1
+        if self.puts in self.drop:
+            self.down = 2
+            raise StudioError("Private storage can't be reached right now (EndpointConnectionError).")
+        if path.endswith("odd.mov"):
+            raise ValueError("odd file")
+        return self.inner.put(key, path, sha)
+
+    def size(self, key):
+        from studio.util import StudioError
+        if getattr(self, "down", 0):
+            self.down -= 1
+            raise StudioError("Private storage can't be reached right now.")
+        return self.inner.size(key)
+
+    def stream(self, key, start=0):
+        return self.inner.stream(key, start)
+
+
+def test_unattended_import_waits_resumes_and_reports_once(world, tmp_path):
+    from studio import importer
+    from studio.media import Media, open_store
+    from studio.records import Records
+    from studio.util import StudioError, sha256_file
+    src = tmp_path / "library"
+    src.mkdir()
+    for n in range(12):
+        (src / f"take{n}.mov").write_bytes(bytes([n]) * 3000)
+    (src / "odd.mov").write_bytes(b"odd")
+    (src / "gone.mov").write_bytes(b"gone")
+    for n in ("plan.md", "notes.md", "leak.md"):
+        (src / n).write_text(f"first {n}")
+    plan = tmp_path / "plan.json"
+    plan.write_text(json.dumps({"groups": [
+        {"name": "takes", "root": str(src), "include": ["*.mov"], "to": "media:original", "licence": "mine"},
+        {"name": "notes", "root": str(src), "include": ["*.md"], "to": "projects/example/notes"}]}))
+    a = world.a
+    code = a("import", plan).split("Preview code: ")[1].split()[0]
+    (src / "gone.mov").unlink()
+    (src / "notes.md").write_text("changed later")
+    (src / "leak.md").write_text("key ghp_" + "a1B2" * 10)
+    (src / "extra.md").write_text("never previewed")
+    r = Records(a.path)
+    said, fast = [], dict(say=lambda x: said.append(x), pause=0.01, longest=0.02, workers=3)
+
+    # First run ends abruptly, as if the computer went off: only part of the list is settled.
+    class Off(BaseException):
+        pass
+    seen = []
+
+    class Dies(Flaky):
+        def put(self, key, path, sha):
+            seen.append(path)
+            if len(seen) == 5:
+                raise Off()
+            return super().put(key, path, sha)
+    with pytest.raises(Off):
+        importer.run_unattended(r, code, True, media=Media(r, Dies(open_store(r), ())), **fast)
+    first = len(open(r.local(f"run-{code}.jsonl")).readlines())
+    assert 0 < first < 17
+
+    store = Flaky(open_store(r), (2, 3, 4))
+    saves = []
+    got = importer.run_unattended(r, code, True, media=Media(r, store), save_every=0,
+                                  save=lambda: saves.append(1) or {"state": "saved"}, **fast)
+    assert len(saves) > 2                                 # kept safe along the way, not only at the end
+    assert any("Waiting" in x for x in said) and got["left"] == 0
+    assert got["done"] == 14 and [x["from"] for x in got["changed"]] == ["notes.md"]
+    assert {x["from"]: x["why"].split(",")[0] for x in got["failed"]} == {
+        "odd.mov": "odd file", "gone.mov": "no longer there", "leak.md": "changed after the preview and no longer passes the safety check"}
+    assert a.text("projects/example/notes/notes.md") == "changed later"
+    assert not os.path.exists(a.file("projects/example/notes/extra.md")) and not os.path.exists(a.file("projects/example/notes/leak.md"))
+    assert sorted(x["sha256"] for x in got["files"] if x["from"].startswith("take")) == sorted(sha256_file(str(p)) for p in src.glob("take*"))
+    space, said[:] = iter([9, 1, 1]), []
+    with open(r.local(f"run-{code}.jsonl"), "w") as f:
+        f.write("")
+    low = importer.run_unattended(r, code, True, media=Media(r, store), keep_free=5, free=lambda: next(space, 9), **fast)
+    assert any("free on this disk" in x for x in said) and low["done"] == 14
+    before = store.puts
+    assert importer.run_unattended(r, code, True, media=Media(r, store), **fast)["done"] == 14 and store.puts == before
+    with pytest.raises(StudioError, match="no preview with that code"):
+        importer.run_unattended(r, "nope", media=Media(r, store), **fast)
+    with pytest.raises(StudioError, match="Free up some space"):
+        importer.run_unattended(r, code, media=Media(r, store), keep_free=5, free=lambda: 1, **fast)
+    out = a("import", plan, "--approve", code, "--unattended", ok=5)
+    assert "Imported and checked 14 files" in out and "Records: saved" in out
+    assert "notes.md" in world.fresh("b").git("ls-tree", "-r", "--name-only", "origin/" + a.git("branch", "--show-current"))
+
+
+def test_unattended_import_stops_when_the_key_is_refused(world, tmp_path):
+    from studio import importer
+    from studio.media import Media, open_store
+    from studio.records import Records
+    from studio.util import StudioError
+    (tmp_path / "x.mov").write_bytes(b"x")
+    plan = tmp_path / "plan.json"
+    plan.write_text(json.dumps({"groups": [{"name": "x", "root": str(tmp_path), "include": ["x.mov"], "to": "media:original"}]}))
+    code = world.a("import", plan).split("Preview code: ")[1].split()[0]
+    r = Records(world.a.path)
+
+    class Refused(Flaky):
+        def put(self, *x):
+            raise StudioError("Private storage refused this key.")
+    with pytest.raises(StudioError, match="run the same command"):
+        importer.run_unattended(r, code, media=Media(r, Refused(open_store(r), ())), say=lambda x: None)
