@@ -249,6 +249,9 @@ class Git:
         if branch == self.main and self.ok("rev-parse", "-q", "--verify", theirs) and self.is_ancestor(head, theirs):
             result.update(state="saved", why="nothing new to save")
             return result
+        if branch != self.main and self.ok("rev-parse", "-q", "--verify", theirs) and self._combine(theirs):
+            head = self.out("rev-parse", "HEAD")
+            result["commit"] = head[:10]
         if self.ok("rev-parse", "-q", "--verify", theirs) and not self.is_ancestor(theirs, head):
             branch = f"{branch}-alt-{head[:7]}"
             self("checkout", "--quiet", "-b", branch)
@@ -269,6 +272,32 @@ class Git:
         elif result["state"] != "conflict":
             result["state"] = "saved"
         return result
+
+    def _combine(self, theirs):
+        """Join two saves of one draft when they touched different things. Never picks a side."""
+        if self.is_ancestor(theirs, "HEAD"):
+            return False
+        base = self("merge-base", "HEAD", theirs, check=False).stdout.strip()
+        if not base:
+            return False
+
+        def touched(ref):
+            out = set()
+            for n in self.out("diff", "--name-only", "--no-renames", base, ref).splitlines():
+                if n == "index.md" or (n.startswith("projects/") and n.endswith("/current.md")):
+                    continue                             # generated from the records, rebuilt below
+                out.add(n.replace("/edit.json", "/piece.md"))   # the words and the edit are one piece of work
+            return out
+        if touched("HEAD") & touched(theirs):
+            return False
+        p = self("merge", "--quiet", "--no-commit", "--no-ff", "-X", "ours", theirs, check=False)
+        if p.returncode or self.r.problems():
+            self("merge", "--abort", check=False)
+            return False
+        self.r.refresh()
+        self("add", "-A")
+        self("commit", "--quiet", "-m", "Combine two saves of this draft")
+        return True
 
     # decisions between drafts ----------------------------------------------------------
     def compare(self, pid, piece, a=None, b=None):

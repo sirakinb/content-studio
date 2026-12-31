@@ -53,7 +53,10 @@ def check_id(text, what="name"):
 
 
 def run(cmd, cwd=None, check=True, timeout=None, env=None):
-    p = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True, timeout=timeout, env=env)
+    try:
+        p = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True, timeout=timeout, env=env)
+    except subprocess.TimeoutExpired:
+        p = subprocess.CompletedProcess(cmd, 124, "", f"timed out after {timeout:g} seconds")
     if check and p.returncode:
         tail = (p.stderr or p.stdout).strip().splitlines()[-6:]
         raise StudioError(f"`{' '.join(map(str, cmd[:3]))}` failed:\n" + "\n".join(tail))
