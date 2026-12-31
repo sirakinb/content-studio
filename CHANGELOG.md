@@ -2,6 +2,10 @@
 
 Updating the guide never touches your private records. Pull this repository, then run `./studio doctor`.
 
+## 0.1.6
+
+- `script <id>` checks a script against your own rules, such as what the first sentence must name and where the ask goes. Rules live in your private records at `projects/<id>/script-rules.json`. `scout --check` applies them too, and `save --piece` tells you when a script misses one. Without that file, nothing changes.
+
 ## 0.1.5
 
 - Import can now take private folders, such as client files or group calls. Names and text from them stay out of the records, and opening one needs `--private`.

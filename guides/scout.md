@@ -8,6 +8,7 @@
 6. Fill in the opening shot and the first six seconds. They should work with the sound on and off.
 7. Say how the earlier lesson changed this brief, or why it doesn't apply. Change one thing at a time.
 8. Put every claim, link and date checked in the matching `.sources.md` file.
-9. Run `studio scout <project> --check <file>`, fix what it lists, then `studio save`.
+9. If the project has a `script-rules.json`, the next check applies it to the script. A script that misses a rule isn't ready to show.
+10. Run `studio scout <project> --check <file>`, fix what it lists, then `studio save`.
 
 When the creator picks the idea, run `studio piece <brief> <piece-id>`.
