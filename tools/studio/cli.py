@@ -189,16 +189,36 @@ def cmd_scout(a):
 
 
 def cmd_next(a):
+    """Read-only: looks at the agreed copy and every saved draft without switching to one."""
+    from .gitio import Git
+    from .util import parse_md, sections
     from .work import Work
     r = _records(a)
     pid = r.project(a.project)
-    items = [r.load(*x)[0] for x in r.pieces(pid)]
-    live = [m for m in items if m["stage"] not in ("measured", "parked", "published")]
+    g = Git(r)
+    why = g.fetch()
+    if why:
+        print(f"Working from this computer's copy: {why}.")
+    items = {x[1]: (*r.load(*x), None) for x in r.pieces(pid)}
+    for (p, piece), group in g.by_piece().items():
+        if p != pid:
+            continue
+        if g.competing(group):
+            print(f"{piece} has two different drafts. Compare them first: ./studio compare {pid} {piece}")
+            return 3
+        ref = group[0]["ref"]
+        if ref != g.branch and ref != f"origin/{g.branch}":
+            items[piece] = (*parse_md(g("show", f"{ref}:pieces/{pid}/{piece}/piece.md").stdout), ref)
+    live = [x for x in items.values() if x[0]["stage"] not in ("measured", "parked", "published")]
     if live:
-        m = max(live, key=lambda m: str(m["updated"]))
+        m, body, ref = max(live, key=lambda x: str(x[0]["updated"]))
         print(f"{m['title']} ({m['id']} v{m['version']}, {m['stage']}).\nNext: {m.get('next_action') or 'not set'}")
-        from .util import sections
-        s = sections(r.load(pid, m["id"])[1])
+        if ref:
+            print(f"This is a saved draft. To edit it: ./studio open {pid}")
+        blank = [k for k in ("platform", "audience", "goal") if not m.get(k)]
+        if blank:
+            print("Not set yet: " + ", ".join(blank))
+        s = sections(body)
         for k in ("Opening", "Script", "First six seconds"):
             if s.get(k):
                 print(f"\n{k}\n{s[k]}")

@@ -13,7 +13,7 @@ review_date: 2026-01-20
 
 ## Observation
 
-500 reached, 610 views, 8 saves and 2 shares at 24 hours. That is 16 saves and 4 shares per 1,000 reached. Follows and six-second hold are unknown.
+Practice numbers, not real results. 500 reached, 610 views, 8 saves and 2 shares at 24 hours. That is 16 saves and 4 shares per 1,000 reached. Follows and six-second hold are unknown.
 
 ## Possible explanation
 

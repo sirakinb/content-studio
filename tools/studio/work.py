@@ -130,7 +130,8 @@ class Work:
         lesson = meta.get("lesson_applied")
         if lesson and lesson not in [x["id"] for x in self.lessons(active=False)]:
             bad.append(f"Lesson {lesson} has no record.")
-        how = re.sub(r"(?m)^Lesson .*$", "", s.get("How the lesson was applied", "")).strip()
+        tests = {f"Lesson {x['id']}: {x.get('test')}" for x in self.lessons(active=False)}
+        how = "\n".join(x for x in s.get("How the lesson was applied", "").splitlines() if x.strip() not in tests).strip()
         if lesson and not how:
             bad.append("Say how the lesson was applied, or why it wasn't.")
         src = path[:-3] + ".sources.md"
@@ -154,7 +155,8 @@ class Work:
             raise StudioError("Finish the brief first:\n  " + "\n  ".join(bad))
         meta, body = parse_md(read(path))
         s = sections(body)
-        self.r.add_piece(meta["project"], piece, meta["winner"], stage="scripted",
+        idea = re.search(rf"(?m)^### {re.escape(str(meta['winner']))}\. *(\S.*)$", body)
+        self.r.add_piece(meta["project"], piece, idea.group(1).strip() if idea else str(meta["winner"]), stage="scripted",
                          next_action="Record the take", lesson_applied=meta.get("lesson_applied"))
         pm, pb = self.r.load(meta["project"], piece)
         for name, src in (("Opening", "Opening shot"), ("Script", "Script"), ("First six seconds", "First six seconds")):

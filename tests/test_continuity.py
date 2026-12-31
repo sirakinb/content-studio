@@ -185,3 +185,13 @@ def test_morning_brief_once_per_day_even_after_manual_requests(world):
     assert "already done today" in b("automations", "--run", STUDIO_NOW="2026-07-01T15:00:00Z")
     assert ": started" in b("automations", "--run", STUDIO_NOW="2026-07-02T03:59:00Z".replace("02T03:59", "02T13:59"))
     assert len([n for n in os.listdir(a.file("briefs", "example")) if n.endswith("morning.md")]) == 1
+
+
+def test_next_reads_a_cloud_draft_without_switching(world):
+    world.a.edit("pieces/example/demo-01/piece.md", "stage: measured", "stage: scripted")
+    world.a("save", "--piece", "demo-01", "--next", "Film the pin")
+    b = world.fresh("b")
+    before = b.git("rev-parse", "HEAD")
+    out = b("next", "example")
+    assert "Film the pin" in out and "saved draft" in out and "Nothing is waiting" not in out
+    assert b.git("rev-parse", "HEAD") == before and b.git("branch", "--show-current") == "main"

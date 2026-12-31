@@ -3,6 +3,7 @@
 These are {{creator}}'s private working records. The public guide and tools live at {{guide}}. If that folder isn't next to this one, clone it there first.
 
 1. **Start** by running `../content-studio/studio resume`, or `resume <project>`. It checks every saved draft, whatever its branch is called. If you can't run commands, read [index.md](index.md), then the project's `current.md`, then look for newer branches and draft pull requests that change the same piece.
+   To answer a question, stay read-only: `resume` and `next <project>` never switch drafts. Below, `studio` means `../content-studio/studio`.
 2. **Before editing**, run `studio open <project>`. If it reports two drafts, show both and ask which to continue. Never pick one silently.
 3. **Read** [preferences.md](preferences.md), the project's `project.md` and at most three relevant lessons. Load nothing else until the task needs it.
 4. **Edit** `piece.md` and `edit.json`. Don't edit `index.md`, `current.md`, `versions/` or anything already in `approvals.jsonl`, `receipts.jsonl` or `results.jsonl`.

@@ -15,7 +15,7 @@ next_action: Use this lesson in the next brief
 last_decision: Move the working map ahead of the settings menu
 uncertain: There is no matched comparison yet, so the new opening may not have helped
 lesson_applied:
-reviewed_version: 1
+reviewed_version:
 next_comparison: 2026-01-20
 media: {}
 updated: 2026-01-10T17:00:00Z
