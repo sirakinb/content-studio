@@ -2,6 +2,12 @@
 
 Updating the guide never touches your private records. Pull this repository, then run `./studio doctor`.
 
+## 0.1.4
+
+- `library` finds older imported work and can put a folder back together, in the cloud or on a computer, with its original file names and layout.
+- `resume`, `next` and `open` now find saved briefs, notes and records on a draft even when no piece changed.
+- Import now notes where every repeated file came from, so a folder that shared files with another can be rebuilt completely. Run a new preview of an old plan and approve it to add those notes. Nothing is sent again.
+
 ## 0.1.3
 
 - Import now copies text files byte for byte. Before, a file with Windows line endings was saved with its line endings changed and reported as not matching. Run a new preview of the same plan to put those copies right.

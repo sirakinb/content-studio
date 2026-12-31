@@ -197,6 +197,22 @@ def test_next_reads_a_cloud_draft_without_switching(world):
     assert b.git("rev-parse", "HEAD") == before and b.git("branch", "--show-current") == "main"
 
 
+def test_a_draft_with_only_a_brief_or_notes_is_found(world):
+    a = world.a
+    a("scout", "example")
+    with open(a.file("projects", "example", "notes.md"), "w") as f:
+        f.write("Shot list ideas\n")
+    a("save", "-m", "A brief and a note")
+    b = world.fresh("b")
+    out = b("resume", "example")
+    assert "not yet agreed" in out and "projects/example/notes.md" in out and "briefs/example/" in out
+    assert "A saved brief is waiting" in b("next", "example") and b.git("branch", "--show-current") == "main"
+    assert "new briefs or notes" in b("open", "example") and os.path.exists(b.file("projects", "example", "notes.md"))
+    b("accept", "--yes")
+    c = world.fresh("c")
+    assert "not yet agreed" not in c("resume") and "No open draft" in c("open", "example")
+
+
 def test_a_new_project_on_a_draft_is_found_by_name_from_a_fresh_copy(world):
     a = world.a
     a("project", "bakery", "Corner Bakery")

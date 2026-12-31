@@ -20,6 +20,7 @@ Everyday
 Make and review
   ./studio piece <brief> <id>        Turn a finished brief into a piece
   ./studio media add <file> --role original --piece <id> --licence "..."
+  ./studio library [words]           Find older imported work. Add --to <folder> to reopen one.
   ./studio render <id>               Make the edit and cover from edit.json
   ./studio review <id>               Package the exact version for review
   ./studio feedback <id> --words "..." [--change "..."]
@@ -96,6 +97,13 @@ def cmd_resume(a):
         media = m.get("media") or {}
         if media:
             print("    Media: " + ", ".join(f"{k} {v}" for k, v in sorted(media.items())))
+    for o in g.other_work():
+        mine = {p: f for p, f in o["files"].items() if not pid or p in (pid, "")}
+        if mine:
+            print(f"\nBriefs, notes and records not yet agreed, on {o['ref']}, saved {o['saved']}:")
+        for p, files in sorted(mine.items()):
+            print(f"  {p or 'shared records'}: {len(files)} file{'s' * (len(files) != 1)}"
+                  + (f", such as {', '.join(sorted(files)[:3])}" if p else ""))
     here = r.projects()
     for p in sorted(set(saved) - set(here)):
         if not pid or p == pid:
@@ -138,7 +146,7 @@ def cmd_open(a):
     if got["offline"]:
         print(f"Offline: {got['offline']}. This is the newest copy on this computer.")
     if got["ref"] and not got["piece"]:
-        print(f"Opened {pid} from {got['ref']}. It has no pieces yet.")
+        print(f"Opened {pid} from {got['ref']}. " + ("It has no pieces yet." if not r.pieces(pid) else "It has new briefs or notes, and no changed piece."))
         return
     print(f"Opened {got['piece']} from {got['ref']}. Edit pieces/{pid}/{got['piece']}/piece.md" if got["ref"]
           else "No open draft. You're on the agreed copy.")
@@ -243,6 +251,13 @@ def cmd_next(a):
             if s.get(k):
                 print(f"\n{k}\n{s[k]}")
         return
+    waiting = [(n, parse_md(g("show", f"{o['ref']}:{n}").stdout)[0]) for o in g.other_work() for n in o["files"].get(pid, [])
+               if n.startswith("briefs/") and n.endswith(".md") and not n.endswith(".sources.md")]
+    waiting = [x for x in waiting if not x[1].get("piece")]
+    if waiting:
+        path, meta = max(waiting, key=lambda x: x[0])
+        print(f"A saved brief is waiting: {path}. Pick: {meta.get('winner') or 'not recorded'}.\nTo continue it: ./studio open {pid}")
+        return
     les = Work(r).lessons(pid)
     print(f"Nothing is waiting. Start with: ./studio scout {pid}" +
           (f"\nTest this next: {les[0]['test']}\nKeep the same: {les[0]['stays_fixed']}\nCompare: {les[0]['success_measure']}" if les else ""))
@@ -279,6 +294,32 @@ def cmd_media(a):
         ok = m.store.refuses_strangers(rec["key"])
         print("A visitor with no key is refused." if ok else "PROBLEM: a visitor with no key can read this file.")
         return 0 if ok else 5
+
+
+def cmd_library(a):
+    from . import library
+    from .media import Media
+    r = _records(a)
+    if a.to:
+        base, rows = library.rebuild(r, Media(r), a.group or "", a.to)
+        bad = [x for x in rows if x[1] not in ("ok", "edited")]
+        print(f"{len(rows) - len(bad)} of {len(rows)} files are in {base}, checked, with their original names and folders.")
+        for rel, state in rows:
+            if state != "ok":
+                print(f"  {rel}: {'edited in your records since the import, current version copied' if state == 'edited' else state}")
+        print("Paths written inside old project files may still point to the first computer. Usage rights haven't changed.")
+        return 5 if bad else 0
+    found = library.find(r, a.group)
+    if not found:
+        print("No imported folder matches.")
+        return 1
+    for g, files in found.items():
+        cuts = sum(x["role"] == "cut" for x in files.values())
+        print(f"{g}: {len(files)} files, {human(sum(x['size'] for x in files.values()))}, {cuts} cuts")
+    if len(found) == 1:
+        for rel, x in sorted(next(iter(found.values())).items()):
+            print(f"  {rel}  ({x['role']}{', ' + x['media'] if x['media'] else ''})")
+    print("\nTo open one with its original layout: ./studio library <name> --to <new folder>")
 
 
 def cmd_render(a):
@@ -483,7 +524,8 @@ def cmd_import(a):
         if got["already"]:
             print("That batch was already imported. Nothing was repeated.")
             return
-        print(f"Imported and checked {got['done']} files. {len(got['failed'])} exceptions.")
+        print(f"Imported and checked {got['done']} files. {len(got['failed'])} exceptions." +
+              (f" {got['same']} repeats noted, nothing sent twice." if got["same"] else ""))
         for f in got["failed"]:
             print(f"  {f['group']}/{f['from']}: {f['why']}")
         return 5 if got["failed"] else 0
@@ -595,6 +637,7 @@ def main(argv=None):
     add("backup", cmd_backup)
     add("restore", cmd_restore, ("--to", {"required": True}), ("--from", {"dest": "source", "default": "cloud"}), ("--project", {}),
         ("--snapshot", {}), ("--apply", {"action": "store_true"}))
+    add("library", cmd_library, ("group", {"nargs": "?"}), ("--to", {}))
     add("import", cmd_import, ("plan", {}), ("--approve", {}), ("--unattended", {"action": "store_true"}),
         ("--if-changed", {"choices": ["skip", "current"], "default": "skip"}))
     add("automations", cmd_automations, ("--run", {"action": "store_true"}))
