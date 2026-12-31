@@ -41,3 +41,12 @@ def test_script_rules(world):
     assert "names nothing" in a("script", "demo-01", ok=1)
     write(a, GOOD.replace("Acme Maps works", "This works"), extra="## Opening payoff\n\nThe map loads in airplane mode.\n\n## Where each choice comes from\n\nx\n")
     assert "passes" in a("script", "demo-01")
+
+
+def test_version_matches_the_newest_change():
+    import os
+    import re
+    from conftest import ROOT
+    from studio import version
+    with open(os.path.join(ROOT, "CHANGELOG.md"), encoding="utf-8") as f:
+        assert version() == re.search(r"(?m)^## (\S+)", f.read()).group(1)
