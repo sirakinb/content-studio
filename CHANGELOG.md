@@ -2,6 +2,10 @@
 
 Updating the guide never touches your private records. Pull this repository, then run `./studio doctor`.
 
+## 0.1.7
+
+- `playbook` prints the creator's named styles, rules and results from the newest saved copy. `resume`, `next`, `open` and `scout` point to it, and every script, brief or edit starts there.
+
 ## 0.1.6
 
 - `script <id>` checks a script against your own rules, such as what the first sentence must name and where the ask goes. Rules live in your private records at `projects/<id>/script-rules.json`. `scout --check` applies them too, and `save --piece` tells you when a script misses one. Without that file, nothing changes.

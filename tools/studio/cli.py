@@ -14,6 +14,7 @@ Everyday
   ./studio resume [project]          Pick up the latest saved work
   ./studio open <project>            Continue that draft here
   ./studio save -m "what changed"    Save to the private cloud copy and check it arrived
+  ./studio playbook                  Read the creator's named styles, rules and results
   ./studio scout <project>           Start today's brief with the right background
   ./studio next <project>            Say what to record or do next
 
@@ -128,7 +129,26 @@ def cmd_resume(a):
             print("Latest result: " + summary(c["results"][0]))
     if len(groups) == 1 and not code:
         print(f"\nContinue it with: ./studio open {next(iter(groups))[0]}")
+    _read_first(g)
     return code
+
+
+def cmd_playbook(a):
+    """Read-only: prints the newest playbook without switching drafts."""
+    from .gitio import Git
+    r = _records(a)
+    g = Git(r)
+    why = g.fetch()
+    got = g.playbook()
+    if not got:
+        print("There's no playbook yet. Create playbook.md in the records folder with the creator's named styles, rules and results.")
+        return 1
+    print(f"Playbook from {got[1]}." + (f" Not checked against the cloud: {why}." if why else "") + f"\n\n{got[0]}")
+
+
+def _read_first(g):
+    if g.playbook():
+        print("\nBefore any script or edit, read the playbook: ./studio playbook")
 
 
 def _find_project(r, name, saved, groups):
@@ -144,6 +164,7 @@ def cmd_open(a):
     pid = _find_project(r, a.project, g.draft_projects(), groups)
     named = [d for (p, d) in groups if p == pid and a.project in (d, f"{p}/{d}")]
     got = g.open(pid, a.piece or (named[0] if named else None), a.branch)
+    _read_first(g)
     if got["offline"]:
         print(f"Offline: {got['offline']}. This is the newest copy on this computer.")
     if got["ref"] and not got["piece"]:
@@ -241,6 +262,8 @@ def cmd_scout(a):
     rel = os.path.relpath(path, r.root)
     print(f"{'Started' if new else 'Today already has a morning brief. Continue'} {rel}\n"
           "Follow guides/scout.md, then run ./studio scout <project> --check <file>")
+    from .gitio import Git
+    _read_first(Git(r))
 
 
 def cmd_next(a):
@@ -271,6 +294,7 @@ def cmd_next(a):
         print(f"{m['title']} ({m['id']} v{m['version']}, {m['stage']}).\nNext: {m.get('next_action') or 'not set'}")
         if ref:
             print(f"This is a saved draft. To edit it: ./studio open {pid}")
+        _read_first(g)
         blank = [k for k in ("platform", "audience", "goal") if not m.get(k)]
         if blank:
             print("Not set yet: " + ", ".join(blank))
@@ -285,8 +309,10 @@ def cmd_next(a):
     if waiting:
         path, meta = max(waiting, key=lambda x: x[0])
         print(f"A saved brief is waiting: {path}. Pick: {meta.get('winner') or 'not recorded'}.\nTo continue it: ./studio open {pid}")
+        _read_first(g)
         return
     les = Work(r).lessons(pid)
+    _read_first(g)
     print(f"Nothing is waiting. Start with: ./studio scout {pid}" +
           (f"\nTest this next: {les[0]['test']}\nKeep the same: {les[0]['stays_fixed']}\nCompare: {les[0]['success_measure']}" if les else ""))
 
@@ -653,6 +679,7 @@ def main(argv=None):
     add("project", cmd_project, ("id", {}), ("title", {}), ("--owner", {}), ("--account", {}))
     add("scout", cmd_scout, ("project", {}), ("--morning", {"action": "store_true"}), ("--check", {}))
     add("next", cmd_next, ("project", {}))
+    add("playbook", cmd_playbook)
     add("piece", cmd_piece, ("brief", {}), ("id", {}))
     add("script", cmd_script, piece)
     add("media", cmd_media, ("do", {"choices": ["add", "get", "verify", "private"]}), ("target", {"nargs": "?"}),

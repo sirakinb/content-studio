@@ -197,6 +197,22 @@ def test_next_reads_a_cloud_draft_without_switching(world):
     assert b.git("rev-parse", "HEAD") == before and b.git("branch", "--show-current") == "main"
 
 
+def test_the_playbook_is_read_from_any_draft_and_offered_everywhere(world):
+    a = world.a
+    assert "no playbook yet" in a("playbook", ok=1)
+    assert "studio playbook" not in a("resume")
+    a.git("checkout", "-qb", "claude/first")
+    with open(a.file("playbook.md"), "w", encoding="utf-8") as f:
+        f.write("# Playbook\n\nFast style: one tool, one result.\n")
+    a("save", "-m", "Start the playbook")
+    b = world.fresh("b")
+    before = b.git("rev-parse", "HEAD")
+    assert "one tool, one result" in b("playbook") and "claude/first" in b("playbook")
+    for cmd in (("resume",), ("next", "example")):
+        assert "./studio playbook" in b(*cmd)
+    assert b.git("rev-parse", "HEAD") == before and not os.path.exists(os.path.join(b.path, "playbook.md"))
+
+
 def test_a_draft_with_only_a_brief_or_notes_is_found(world):
     a = world.a
     a("scout", "example")
