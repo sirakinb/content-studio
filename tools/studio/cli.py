@@ -69,9 +69,10 @@ def cmd_resume(a):
     unsent = g.dirty()
     if unsent:
         print(f"Unsaved here: {len(unsent)} files. Save before switching drafts.")
-    pid = r.project(a.project) if a.project else None
     main = g.main_ref()
-    groups = {k: v for k, v in g.by_piece().items() if not pid or k[0] == pid}
+    saved, everything = g.draft_projects(), g.by_piece()
+    pid = _find_project(r, a.project, saved, everything) if a.project else None
+    groups = {k: v for k, v in everything.items() if not pid or k[0] == pid}
     code = 0
     if groups:
         print("\nDrafts not yet agreed:")
@@ -95,8 +96,15 @@ def cmd_resume(a):
         media = m.get("media") or {}
         if media:
             print("    Media: " + ", ".join(f"{k} {v}" for k, v in sorted(media.items())))
-    print("\nAgreed copy:")
-    for p in [pid] if pid else r.projects():
+    here = r.projects()
+    for p in sorted(set(saved) - set(here)):
+        if not pid or p == pid:
+            m = saved[p]
+            print(f"\n  {m.get('title') or p} ({m.get('status') or 'active'}) is only on the saved draft {m['ref']}."
+                  + (f"\n    {m['next_action']}" if m.get("next_action") else ""))
+    if not pid or pid in here:
+        print("\nAgreed copy:")
+    for p in ([pid] if pid in here else []) if pid else here:
         meta = r.project_meta(p)
         items = sorted((r.load(*x)[0] for x in r.pieces(p)), key=lambda m: str(m.get("updated")), reverse=True)
         top = items[0] if items else None
@@ -114,13 +122,24 @@ def cmd_resume(a):
     return code
 
 
+def _find_project(r, name, saved, groups):
+    return r.project(name, saved, [(p, d, str(v[0]["meta"].get("title") or "")) for (p, d), v in groups.items()])
+
+
 def cmd_open(a):
     from .gitio import Git
     r = _records(a)
-    pid = r.project(a.project)
-    got = Git(r).open(pid, a.piece, a.branch)
+    g = Git(r)
+    g.fetch()
+    groups = g.by_piece()
+    pid = _find_project(r, a.project, g.draft_projects(), groups)
+    named = [d for (p, d) in groups if p == pid and a.project in (d, f"{p}/{d}")]
+    got = g.open(pid, a.piece or (named[0] if named else None), a.branch)
     if got["offline"]:
         print(f"Offline: {got['offline']}. This is the newest copy on this computer.")
+    if got["ref"] and not got["piece"]:
+        print(f"Opened {pid} from {got['ref']}. It has no pieces yet.")
+        return
     print(f"Opened {got['piece']} from {got['ref']}. Edit pieces/{pid}/{got['piece']}/piece.md" if got["ref"]
           else "No open draft. You're on the agreed copy.")
 
@@ -194,13 +213,14 @@ def cmd_next(a):
     from .util import parse_md, sections
     from .work import Work
     r = _records(a)
-    pid = r.project(a.project)
     g = Git(r)
     why = g.fetch()
     if why:
         print(f"Working from this computer's copy: {why}.")
+    groups = g.by_piece()
+    pid = _find_project(r, a.project, g.draft_projects(), groups)
     items = {x[1]: (*r.load(*x), None) for x in r.pieces(pid)}
-    for (p, piece), group in g.by_piece().items():
+    for (p, piece), group in groups.items():
         if p != pid:
             continue
         if g.competing(group):

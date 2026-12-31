@@ -78,8 +78,8 @@ class Git:
         return self.ok("merge-base", "--is-ancestor", a, b)
 
     # drafts ---------------------------------------------------------------------
-    def drafts(self):
-        """Pieces that differ from main on any branch, whatever the branch is called."""
+    def draft_refs(self):
+        """Every branch with work that main doesn't have yet, whatever it is called."""
         main = self.main_ref()
         refs = self.out("for-each-ref", "--format=%(refname:short)", "refs/remotes/origin").splitlines()
         refs = [r for r in refs if r not in ("origin", "origin/HEAD", f"origin/{self.main}")]
@@ -88,10 +88,24 @@ class Git:
             refs.append(local)
         elif local and main and not self.is_ancestor(local, f"origin/{local}" if f"origin/{local}" in refs else main):
             refs.append(local)
-        found = []
+        return [r for r in refs if not (main and self.is_ancestor(r, main))]
+
+    def draft_projects(self):
+        """Projects that exist on a saved draft, newest first: {id: {title, status, next_action, ref}}."""
+        refs = sorted(self.draft_refs(), key=lambda r: int(self.out("log", "-1", "--format=%ct", r)), reverse=True)
+        found = {}
         for ref in refs:
-            if main and self.is_ancestor(ref, main):
-                continue
+            for n in self.out("ls-tree", "-r", "--name-only", ref, "--", "projects").splitlines():
+                parts = n.split("/")
+                if len(parts) == 3 and parts[2] == "project.md" and parts[1] not in found:
+                    found[parts[1]] = dict(parse_md(self("show", f"{ref}:{n}").stdout)[0], ref=ref)
+        return found
+
+    def drafts(self):
+        """Pieces that differ from main on any branch."""
+        main = self.main_ref()
+        found = []
+        for ref in self.draft_refs():
             spec = f"{main}...{ref}" if main else ref
             cmd = ["diff", "--name-only", spec] if main else ["ls-tree", "-r", "--name-only", ref]
             pieces = {tuple(n.split("/")[1:3]) for n in self.out(*cmd).splitlines()
@@ -139,6 +153,10 @@ class Git:
                 raise StudioError(f"No saved draft for this project on {ref}.")
             pick = picks[0]
         elif not groups:
+            saved = self.draft_projects().get(pid)
+            if saved and pid not in self.r.projects():
+                self._take(saved["ref"])
+                return {"ref": saved["ref"], "piece": None, "offline": offline}
             self._catch_up_main()
             return {"ref": None, "offline": offline}
         else:

@@ -79,5 +79,5 @@ See [backup-and-restore.md](backup-and-restore.md). This can wait.
 | Not sure what's connected | `./studio doctor` |
 | Setup stopped halfway | Run the same command again. It does only what's left |
 | Want to undo a fresh setup | `./studio setup --to ../studio-records --undo`, then add `--apply`. It refuses once there is real work or a cloud copy |
-| A bad guide update | `git checkout v0.1.0` in the guide folder. Your records don't change |
+| A bad guide update | Run `git log --oneline` in the guide folder, then `git checkout` the commit before the update. Your records don't change |
 | A bad edit to a record | Every save is kept. Ask for "the version before the last save", or use `git log` on that file |

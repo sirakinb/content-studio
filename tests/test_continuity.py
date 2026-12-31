@@ -195,3 +195,24 @@ def test_next_reads_a_cloud_draft_without_switching(world):
     out = b("next", "example")
     assert "Film the pin" in out and "saved draft" in out and "Nothing is waiting" not in out
     assert b.git("rev-parse", "HEAD") == before and b.git("branch", "--show-current") == "main"
+
+
+def test_a_new_project_on_a_draft_is_found_by_name_from_a_fresh_copy(world):
+    a = world.a
+    a("project", "bakery", "Corner Bakery")
+    a("project", "garden", "City Garden")
+    from studio.records import Records
+    Records(a.path).add_piece("bakery", "rye-loaf", "Rye Loaf", stage="scripted", next_action="Tear the loaf")
+    assert "Saved to the cloud and checked" in a("save", "-m", "Two new projects")
+    b = world.fresh("b")
+    branch = b.git("branch", "--show-current")
+    for name in ("bakery", "Corner Bakery", "rye-loaf", "bakery/rye-loaf"):
+        out = b("resume", name)
+        assert "rye-loaf" in out and "only on the saved draft" in out and "City Garden" not in out, name
+    assert "City Garden" in b("resume")
+    assert "Tear the loaf" in b("next", "bakery")
+    assert "No project called" in b("resume", "nothing-like-it", ok=1)
+    assert b.git("branch", "--show-current") == branch and not b.git("status", "--porcelain")
+    assert "Opened rye-loaf" in b("open", "rye-loaf")
+    c = world.fresh("c")
+    assert "no pieces yet" in c("open", "garden") and os.path.exists(os.path.join(c.path, "projects/garden/project.md"))
