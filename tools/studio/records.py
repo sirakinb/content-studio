@@ -78,15 +78,18 @@ class Records:
             return []
         return sorted(d for d in os.listdir(base) if os.path.exists(os.path.join(base, d, "project.md")))
 
-    def project(self, name):
-        """Match a project by id, title or a clear part of either."""
-        ids = self.projects()
+    def project(self, name, drafts=None, pieces=()):
+        """Match a project by id, title, a clear part of either, or the name of one of its pieces.
+
+        `drafts` and `pieces` add what is saved on other branches, so a fresh copy finds it too."""
+        drafts = drafts or {}
+        ids = sorted(set(self.projects()) | set(drafts))
         if name in ids:
             return name
         want = (name or "").lower().replace(" ", "-")
         hits = []
         for p in ids:
-            title = str(self.project_meta(p).get("title") or "").lower().replace(" ", "-")
+            title = str(self.project_meta(p, drafts).get("title") or "").lower().replace(" ", "-")
             if want == title:
                 return p
             if want and (want in p or want in title):
@@ -95,9 +98,15 @@ class Records:
             return hits[0]
         if hits:
             raise StudioError(f"{name!r} could mean: {', '.join(hits)}. Say which one.")
+        owners = {p for p, d, title in [*((p, d, "") for p, d in self.pieces()), *pieces]
+                  if want and want in (d, f"{p}/{d}", title.lower().replace(" ", "-"))}
+        if len(owners) == 1:
+            return owners.pop()
         raise StudioError(f"No project called {name!r}. Projects: {', '.join(ids) or 'none yet'}.")
 
-    def project_meta(self, pid):
+    def project_meta(self, pid, drafts=None):
+        if drafts and pid in drafts and pid not in self.projects():
+            return drafts[pid]
         return parse_md(read(self.path("projects", pid, "project.md")))[0]
 
     def add_project(self, pid, title, owner="", account=""):
