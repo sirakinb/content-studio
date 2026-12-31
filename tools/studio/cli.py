@@ -327,7 +327,7 @@ def cmd_library(a):
     from .media import Media
     r = _records(a)
     if a.to:
-        base, rows = library.rebuild(r, Media(r), a.group or "", a.to)
+        base, rows = library.rebuild(r, Media(r), a.group or "", a.to, private=a.private)
         bad = [x for x in rows if x[1] not in ("ok", "edited")]
         print(f"{len(rows) - len(bad)} of {len(rows)} files are in {base}, checked, with their original names and folders.")
         for rel, state in rows:
@@ -336,6 +336,13 @@ def cmd_library(a):
         print("Paths written inside old project files may still point to the first computer. Usage rights haven't changed.")
         return 5 if bad else 0
     found = library.find(r, a.group)
+    words = (a.group or "").lower().split()
+    hidden = {g: x for g, x in library.private_groups(r).items() if all(w in g.lower() for w in words)}
+    for g, lists in sorted(hidden.items()):
+        print(f"{g}: private, {sum(x['files'] for x in lists)} files, {human(sum(x['size'] for x in lists))}. Its file names are kept out of these records.")
+    if hidden and not found:
+        print("\nOpen a private folder only when the creator asks for it by name: ./studio library <name> --to <new folder> --private")
+        return
     if not found:
         print("No imported folder matches.")
         return 1
@@ -543,7 +550,7 @@ def cmd_import(a):
         for f in got["changed"]:
             print(f"  changed after the preview, current version saved: {f['group']}/{f['from']}")
         for f in got["failed"]:
-            print(f"  left out: {f['group']}/{f['from']}: {f['why']}")
+            print(f"  left out: {f['group']}/{'a private file' if f.get('private') else f['from']}: {f['why']}")
         return 6 if got["left"] else 5 if got["failed"] else 0
     if a.approve:
         got = importer.apply(r, a.plan, a.approve)
@@ -664,7 +671,7 @@ def main(argv=None):
     add("backup", cmd_backup)
     add("restore", cmd_restore, ("--to", {"required": True}), ("--from", {"dest": "source", "default": "cloud"}), ("--project", {}),
         ("--snapshot", {}), ("--apply", {"action": "store_true"}))
-    add("library", cmd_library, ("group", {"nargs": "?"}), ("--to", {}))
+    add("library", cmd_library, ("group", {"nargs": "?"}), ("--to", {}), ("--private", {"action": "store_true"}))
     add("import", cmd_import, ("plan", {}), ("--approve", {}), ("--unattended", {"action": "store_true"}),
         ("--if-changed", {"choices": ["skip", "current"], "default": "skip"}))
     add("automations", cmd_automations, ("--run", {"action": "store_true"}))

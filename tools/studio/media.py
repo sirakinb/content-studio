@@ -269,7 +269,7 @@ class Media:
         names = sorted(os.listdir(base)) if os.path.isdir(base) else []
         return [read_json(os.path.join(base, n)) for n in names if n.startswith("a-") and n.endswith(".json")]
 
-    def add(self, path, role, piece=None, source=None, licence=None, name=None):
+    def add(self, path, role, piece=None, source=None, licence=None, name=None, private=False):
         if role not in ROLES:
             raise StudioError(f"Role must be one of: {', '.join(ROLES)}")
         if not os.path.isfile(path):
@@ -293,7 +293,7 @@ class Media:
         if got != sha or size != before.st_size:
             raise StudioError(f"{name} did not arrive intact, so it isn't marked available. Your original is untouched.", 5)
         rec = known or {"id": asset, "sha256": sha, "size": size, "name": name, "role": role, "key": key,
-                        "source": source, "licence": licence, "created": stamp()}
+                        "source": source, "licence": licence, "created": stamp(), **({"private": True} if private else {})}
         rec["verified_at"], rec["store"] = stamp(), self.store.kind
         write_json(rec_path, rec)
         if piece:

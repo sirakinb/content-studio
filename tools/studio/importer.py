@@ -40,6 +40,9 @@ def preview(records, plan_file):
             continue
         to = g["to"]
         media_role = to[6:] if to.startswith("media:") else None
+        private = bool(g.get("private"))
+        if private and (not media_role or g.get("piece")):
+            raise StudioError(f"{g['name']}: a private group goes to media storage only, for example \"to\": \"media:original\", and can't belong to a piece.")
         if media_role and media_role not in ROLES:
             raise StudioError(f"{g['name']}: unknown media role {media_role}")
         if g.get("piece") and g["piece"] not in {x[1] for x in records.pieces()}:
@@ -66,10 +69,18 @@ def preview(records, plan_file):
                 if not os.path.exists(path):
                     row["counts"]["broken link"] += 1
                     continue
+                if private and _looks_secret(path):
+                    row["counts"]["blocked, looks like a credential or signed link"] += 1
+                    continue
                 size = os.path.getsize(path)
+                if private and not size:
+                    row["counts"]["empty file, skipped"] += 1
+                    continue
                 sha = sha256_file(path)
                 copy = {"group": g["name"], "from": rel, "sha256": sha, "size": size}
                 act = {"group": g["name"], "rel": rel, "path": os.path.realpath(path), "sha256": sha, "size": size}
+                if private:
+                    act["private"] = copy["private"] = True
                 if media_role:
                     act.update(kind="media", role=media_role, licence=g.get("licence"), piece=g.get("piece"))
                     if sha in known:
@@ -123,6 +134,16 @@ def preview(records, plan_file):
     return {"code": code, "groups": groups, "count": len(actions), "same": len(same), "bytes": sum(a["size"] for a in actions), "detail": detail}
 
 
+def _looks_secret(path):
+    """Only files that are kept as text can be checked. A recording that shows a secret on screen can't be caught here."""
+    if os.path.splitext(path)[1].lower() not in TEXT:
+        return False
+    try:
+        return bool(scan_text(read(path)))
+    except UnicodeDecodeError:
+        return False
+
+
 def _code(actions, same=()):
     if not actions and same:
         return sha256_json([[x["group"], x["from"], x["sha256"]] for x in same])[:12]
@@ -165,6 +186,8 @@ def apply(records, plan_file, code, media=None, say=print):
     media = media or Media(records)
     files, failed = [], []
     detail = read_json(now_["detail"])
+    if any(x.get("private") for x in detail["actions"] + detail["same"]):
+        raise StudioError("This plan has private groups. Run the same command with --unattended added.")
     for a in detail["actions"]:
         try:
             if sha256_file(a["path"]) != a["sha256"]:
@@ -195,9 +218,12 @@ def _one(records, media, a, use_current, lock):
         if not use_current:
             raise _Settled("changed after the preview, left out")
         changed = True
+        if a.get("private") and _looks_secret(a["path"]):
+            raise _Settled("changed after the preview and no longer passes the safety check, left out")
     if a["kind"] == "media":
         # Uploads run side by side. Only the small record that links a piece is written one at a time.
-        rec, _ = media.add(a["path"], a["role"], source=f"import {a['group']}", licence=a.get("licence"))
+        hidden = {"name": "private file" + os.path.splitext(a["path"])[1].lower(), "private": True} if a.get("private") else {}
+        rec, _ = media.add(a["path"], a["role"], source=f"import {a['group']}", licence=a.get("licence"), **hidden)
         if a.get("piece"):
             with lock:
                 media.link(a["piece"], a["role"], rec["id"])
@@ -263,10 +289,17 @@ def run_unattended(records, code, use_current=False, media=None, save=None, say=
         return {"done": len(files), "failed": failed, "changed": [r for r in files if r.get("changed")],
                 "bytes": sum(r["size"] for r in files), "left": len(actions) - len(rows), "files": files}
 
+    hidden = {name(a) for a in actions if a.get("private")}
+    lists = []
+
     def record():
+        """Names of private files stay out of the records. Only their count, size and the list's id are written."""
         got = result()
-        write_json(records.path("imports", f"{code}.json"), {"code": code, "at": stamp(), "files": got["files"], "failed": got["failed"],
-                                                             "left": got["left"], "same": same})
+        shown = lambda rows: [r for r in rows if f"{r['group']}\0{r['from']}" not in hidden]   # noqa: E731
+        write_json(records.path("imports", f"{code}.json"), {
+            "code": code, "at": stamp(), "files": shown(got["files"]), "failed": shown(got["failed"]), "left": got["left"],
+            "same": [x for x in same if not x.get("private")], **({"private": lists} if lists else {}),
+            **({"private_left_out": n} if (n := sum(f"{r['group']}\0{r['from']}" in hidden for r in got["failed"])) else {})})
         return got
 
     def report():
@@ -294,7 +327,7 @@ def run_unattended(records, code, use_current=False, media=None, save=None, say=
                         break                            # the connection is down, so wait before the next pass
                     for f in wait(running, timeout=30, return_when=FIRST_COMPLETED).done:
                         a = running.pop(f)
-                        base = {"group": a["group"], "from": a["rel"]}
+                        base = {"group": a["group"], "from": a["rel"], **({"private": True} if a.get("private") else {})}
                         try:
                             note(f.result())
                             last_good, delay = time.monotonic(), pause
@@ -326,6 +359,9 @@ def run_unattended(records, code, use_current=False, media=None, save=None, say=
                     say(f"{stamp()} Waiting {delay:g} seconds, then trying {len(todo)} files again.")
                     time.sleep(delay)
                     delay = min(delay * 2, longest)
+        if hidden or any(x.get("private") for x in same):
+            lists = _private_lists(records, media, [r for r in result()["files"] if f"{r['group']}\0{r['from']}" in hidden],
+                                   [x for x in same if x.get("private")], tries, delay)
         got = record()
         if save:
             for _ in range(tries):
@@ -338,6 +374,30 @@ def run_unattended(records, code, use_current=False, media=None, save=None, say=
         if awake:
             awake.terminate()
         guard.close()
+
+
+def _private_lists(records, media, files, same, tries, delay):
+    """Each private group's file list goes to private storage too, so the folder can be put back together from there."""
+    out, by = [], defaultdict(list)
+    for x in files + same:
+        by[x["group"]].append({"path": x["from"], "sha256": x["sha256"], "size": x["size"]})
+    for group, rows in sorted(by.items()):
+        rows.sort(key=lambda x: x["path"])
+        path = records.local("private-list.json")
+        write_json(path, {"group": group, "files": rows})
+        try:
+            for left in range(tries - 1, -1, -1):
+                try:
+                    rec, _ = media.add(path, "resource", source=f"import {group}", name="private list.json", private=True)
+                    break
+                except Exception as e:                   # noqa: BLE001
+                    if not left:
+                        raise StudioError("The files are stored, but the list of a private group isn't yet. Run the same command again.", 4) from e
+                    time.sleep(delay)
+        finally:
+            os.unlink(path)
+        out.append({"group": group, "list": rec["id"], "files": len(rows), "size": sum(x["size"] for x in rows)})
+    return out
 
 
 def _offline(e, why):
