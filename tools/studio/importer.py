@@ -183,7 +183,7 @@ def _one(records, media, a, use_current, lock):
 
 
 def run_unattended(records, code, use_current=False, media=None, save=None, say=print, workers=4, tries=6,
-                   pause=5, longest=300, save_every=900, give_up=48 * 3600):
+                   pause=5, longest=300, save_every=900, give_up=48 * 3600, keep_free=400_000_000, free=None):
     """Work through one approved preview until every file is done or listed. Safe to stop and start again.
 
     It asks nothing. A lost connection means waiting, not failing. It never adds a file that wasn't in the preview."""
@@ -193,6 +193,9 @@ def run_unattended(records, code, use_current=False, media=None, save=None, say=
     actions = read_json(detail)["actions"]
     if _code(actions) != code:
         raise StudioError("The saved preview was edited, so it no longer matches its code. Run the preview again.")
+    free = free or (lambda: shutil.disk_usage(records.root).free)
+    if free() < keep_free:
+        raise StudioError(f"Only {human(free())} is free on this disk. Free up some space, then run the same command.", 6)
     guard = _only_one(records, code)
     media = media or Media(records)
     media.store                                          # a missing key stops here, before anything starts
@@ -246,6 +249,8 @@ def run_unattended(records, code, use_current=False, media=None, save=None, say=
                         record()
                         _try_save(save, say)
                         last_save, due = time.monotonic(), False
+                    if free() < keep_free:              # wait for space instead of filling the disk
+                        down = True
                     while queue and len(running) < workers and not down and not due:
                         a = queue.pop(0)
                         running[pool.submit(_one, records, media, a, use_current, lock)] = a
@@ -280,6 +285,8 @@ def run_unattended(records, code, use_current=False, media=None, save=None, say=
                     if time.monotonic() - last_good > give_up:
                         say("Nothing has got through for a long time, so this stopped. Run the same command to continue.")
                         break
+                    if free() < keep_free:
+                        say(f"{stamp()} Only {human(free())} is free on this disk, so nothing more is sent until there's space.")
                     say(f"{stamp()} Waiting {delay:g} seconds, then trying {len(todo)} files again.")
                     time.sleep(delay)
                     delay = min(delay * 2, longest)

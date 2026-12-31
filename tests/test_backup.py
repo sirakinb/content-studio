@@ -246,10 +246,17 @@ def test_unattended_import_waits_resumes_and_reports_once(world, tmp_path):
     assert a.text("projects/example/notes/notes.md") == "changed later"
     assert not os.path.exists(a.file("projects/example/notes/extra.md")) and not os.path.exists(a.file("projects/example/notes/leak.md"))
     assert sorted(x["sha256"] for x in got["files"] if x["from"].startswith("take")) == sorted(sha256_file(str(p)) for p in src.glob("take*"))
+    space, said[:] = iter([9, 1, 1]), []
+    with open(r.local(f"run-{code}.jsonl"), "w") as f:
+        f.write("")
+    low = importer.run_unattended(r, code, True, media=Media(r, store), keep_free=5, free=lambda: next(space, 9), **fast)
+    assert any("free on this disk" in x for x in said) and low["done"] == 14
     before = store.puts
     assert importer.run_unattended(r, code, True, media=Media(r, store), **fast)["done"] == 14 and store.puts == before
     with pytest.raises(StudioError, match="no preview with that code"):
         importer.run_unattended(r, "nope", media=Media(r, store), **fast)
+    with pytest.raises(StudioError, match="Free up some space"):
+        importer.run_unattended(r, code, media=Media(r, store), keep_free=5, free=lambda: 1, **fast)
     out = a("import", plan, "--approve", code, "--unattended", ok=5)
     assert "Imported and checked 14 files" in out and "Records: saved" in out
     assert "notes.md" in world.fresh("b").git("ls-tree", "-r", "--name-only", "origin/" + a.git("branch", "--show-current"))
