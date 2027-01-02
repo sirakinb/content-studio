@@ -2,6 +2,10 @@
 
 Updating the guide never touches your private records. Pull this repository, then run `./studio doctor`.
 
+## 0.1.8
+
+- `next` shows the creator's own topic list when nothing is in progress, instead of suggesting a scout. Save the numbered list inside the project's folder and name it in `project.md`, such as `topics: sources/topics.md`. Without that line, nothing changes.
+
 ## 0.1.7
 
 - `playbook` prints the creator's named styles, rules and results from the newest saved copy. `resume`, `next`, `open` and `scout` point to it, and every script, brief or edit starts there.
