@@ -197,6 +197,19 @@ def test_next_reads_a_cloud_draft_without_switching(world):
     assert b.git("rev-parse", "HEAD") == before and b.git("branch", "--show-current") == "main"
 
 
+def test_next_shows_the_creators_own_topics_and_picks_nothing(world):
+    a = world.a
+    assert "studio scout example" in a("next", "example")
+    with open(a.file("projects", "example", "topics.md"), "w", encoding="utf-8") as f:
+        f.write("# Topics\n\n- A note\n\n1. Pack one bag\n2. Skip the line\n")
+    a.edit("projects/example/project.md", "owner: Test Creator", "owner: Test Creator\ntopics: topics.md")
+    out = a("next", "example")
+    assert "1. Pack one bag\n2. Skip the line" in out and "A note" not in out
+    assert "creator chooses" in out and "studio scout" not in out and "Test this next" not in out
+    a.edit("projects/example/project.md", "topics: topics.md", "topics: ../../playbook.md")
+    assert "wasn't found" in a("next", "example") and "studio scout example" in a("next", "example")
+
+
 def test_the_playbook_is_read_from_any_draft_and_offered_everywhere(world):
     a = world.a
     assert "no playbook yet" in a("playbook", ok=1)

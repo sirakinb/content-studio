@@ -266,6 +266,25 @@ def cmd_scout(a):
     _read_first(Git(r))
 
 
+def _own_list(r, pid):
+    """Show the creator's own numbered topics, if project.md names a file as `topics`. Picks nothing."""
+    import re
+    from .util import read
+    name = r.project_meta(pid).get("topics") if pid in r.projects() else None
+    if not name:
+        return False
+    base = os.path.realpath(r.path("projects", pid))
+    path = os.path.realpath(os.path.join(base, str(name)))
+    if not path.startswith(base + os.sep) or not os.path.isfile(path):
+        print(f"The topic list named in projects/{pid}/project.md wasn't found: {name}")
+        return False
+    rows = re.findall(r"^\d+\. .+$", read(path), re.M)
+    if not rows:
+        return False
+    print(f"The creator chooses what to make here. Their list, projects/{pid}/{name}:\n\n" + "\n".join(rows))
+    return True
+
+
 def cmd_next(a):
     """Read-only: looks at the agreed copy and every saved draft without switching to one."""
     from .gitio import Git
@@ -309,6 +328,9 @@ def cmd_next(a):
     if waiting:
         path, meta = max(waiting, key=lambda x: x[0])
         print(f"A saved brief is waiting: {path}. Pick: {meta.get('winner') or 'not recorded'}.\nTo continue it: ./studio open {pid}")
+        _read_first(g)
+        return
+    if _own_list(r, pid):
         _read_first(g)
         return
     les = Work(r).lessons(pid)
